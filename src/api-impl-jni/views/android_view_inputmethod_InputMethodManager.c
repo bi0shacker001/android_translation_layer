@@ -16,27 +16,59 @@ static void commit_cb(GtkIMContext *context, gchar *str, gpointer user_data)
 		(*env)->ExceptionDescribe(env);
 }
 
-static void retrieve_surrounding_cb(GtkIMContext *context, gpointer user_data)
+static gchar *surrounding_text_to_utf8(JNIEnv *env, jobject sequence)
 {
+	if (!sequence)
+		return g_strdup("");
+
+	jstring string = J__CharSequence__toString(env, sequence);
+	if (!string)
+		return NULL;
+
+	jsize length = (*env)->GetStringLength(env, string);
+	const jchar *chars = (*env)->GetStringChars(env, string, NULL);
+	if (!chars)
+		return NULL;
+
+	/* GTK expects UTF-8, while JNI's GetStringUTFChars returns modified UTF-8. */
+	gchar *utf8 = g_utf16_to_utf8(chars, length, NULL, NULL, NULL);
+	(*env)->ReleaseStringChars(env, string, chars);
+	return utf8;
+}
+
+static gboolean retrieve_surrounding_cb(GtkIMContext *context, gpointer user_data)
+{
+	if (!connection)
+		return FALSE;
+
 	JNIEnv *env = get_jni_env();
+	if ((*env)->PushLocalFrame(env, 4) < 0) {
+		(*env)->ExceptionDescribe(env);
+		return FALSE;
+	}
+
 	jobject before = J__InputConnection__getTextBeforeCursor(env, connection, 100, 0);
+	gchar *before_utf8 = (*env)->ExceptionCheck(env) ? NULL : surrounding_text_to_utf8(env, before);
+	gchar *after_utf8 = NULL;
+	if (before_utf8) {
+		jobject after = J__InputConnection__getTextAfterCursor(env, connection, 100, 0);
+		if (!(*env)->ExceptionCheck(env))
+			after_utf8 = surrounding_text_to_utf8(env, after);
+	}
 	if ((*env)->ExceptionCheck(env))
 		(*env)->ExceptionDescribe(env);
-	jobject after = J__InputConnection__getTextAfterCursor(env, connection, 100, 0);
-	if ((*env)->ExceptionCheck(env))
-		(*env)->ExceptionDescribe(env);
-	jstring before_str = before ? J__CharSequence__toString(env, before) : NULL;
-	jstring after_str = after ? J__CharSequence__toString(env, after) : NULL;
-	const char *before_cstr = before_str ? (*env)->GetStringUTFChars(env, before_str, NULL) : "";
-	const char *after_cstr = after_str ? (*env)->GetStringUTFChars(env, after_str, NULL) : "";
-	char *text = g_strconcat(before_cstr, after_cstr, NULL);
-	int cursor_index = strlen(before_cstr);
-	gtk_im_context_set_surrounding_with_selection(context, text, -1, cursor_index, cursor_index);
-	g_free(text);
-	if (before_str)
-		(*env)->ReleaseStringUTFChars(env, before_str, before_cstr);
-	if (after_str)
-		(*env)->ReleaseStringUTFChars(env, after_str, after_cstr);
+	(*env)->PopLocalFrame(env, NULL);
+
+	gboolean supplied = before_utf8 && after_utf8;
+	if (supplied) {
+		gchar *text = g_strconcat(before_utf8, after_utf8, NULL);
+		gint cursor_index = strlen(before_utf8);
+		gtk_im_context_set_surrounding_with_selection(context, text, -1, cursor_index, cursor_index);
+		g_free(text);
+	}
+	g_free(before_utf8);
+	g_free(after_utf8);
+	return supplied;
 }
 
 static void delete_surrounding_cb(GtkIMContext *context, gint offset, gint n_chars, gpointer user_data)
