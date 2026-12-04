@@ -3,7 +3,7 @@ name: Fedora ATL build and smoke test
 on:
   workflow_dispatch:
   push:
-    branches: [review/atl-notification-channel-bubbles]
+    branches: [review/atl-notification-channel-bubbles, review/atl-compatibility]
   pull_request:
 
 permissions:
@@ -40,6 +40,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/atl-logs"
           rpm -qa --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' |
             sort > "$RUNNER_TEMP/atl-logs/rpms.txt"
+      - name: Check IME surrounding-text encoding
+        run: |
+          cc -Wall -Wextra -Werror tests/ime-surrounding/surrounding-text.c \
+            -o "$RUNNER_TEMP/ime-surrounding-text" $(pkg-config --cflags --libs glib-2.0)
+          "$RUNNER_TEMP/ime-surrounding-text"
       - name: Build dependencies and ATL
         run: bash ci/fedora/build.sh "$RUNNER_TEMP/atl" "$RUNNER_TEMP/atl-logs"
       - name: Check notification-channel bubble preference

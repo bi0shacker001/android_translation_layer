@@ -3,6 +3,7 @@
 #include "../defines.h"
 #include "../util.h"
 #include "jni.h"
+#include "ime-surrounding-text.h"
 
 #include "../generated_headers/android_view_inputmethod_InputMethodManager.h"
 
@@ -31,7 +32,7 @@ static gchar *surrounding_text_to_utf8(JNIEnv *env, jobject sequence)
 		return NULL;
 
 	/* GTK expects UTF-8, while JNI's GetStringUTFChars returns modified UTF-8. */
-	gchar *utf8 = g_utf16_to_utf8(chars, length, NULL, NULL, NULL);
+	gchar *utf8 = ime_surrounding_to_utf8(chars, length);
 	(*env)->ReleaseStringChars(env, string, chars);
 	return utf8;
 }
@@ -61,8 +62,8 @@ static gboolean retrieve_surrounding_cb(GtkIMContext *context, gpointer user_dat
 
 	gboolean supplied = before_utf8 && after_utf8;
 	if (supplied) {
-		gchar *text = g_strconcat(before_utf8, after_utf8, NULL);
-		gint cursor_index = strlen(before_utf8);
+		gint cursor_index;
+		gchar *text = ime_surrounding_join(before_utf8, after_utf8, &cursor_index);
 		gtk_im_context_set_surrounding_with_selection(context, text, -1, cursor_index, cursor_index);
 		g_free(text);
 	}
