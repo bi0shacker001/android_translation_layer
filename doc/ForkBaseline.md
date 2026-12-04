@@ -19,12 +19,12 @@ This Fedora job covers the Meson build and a single launch smoke test.
 
 | Component | Role and pin |
 | --- | --- |
-| Fedora native stack and build tools | The workflow pins the Fedora 43 OCI digest and resolves packages from the Fedora 43 release repository. The RPM manifest records exact installed versions per run. The release repository is not an archived RPM mirror. |
+| Fedora native stack and build tools | The workflow pins the Fedora 43 OCI digest and resolves packages from the Fedora 43 release and updates repositories. The RPM manifest records exact installed versions per run. These repositories are not archived RPM mirrors. |
 | Meson, Ninja and native toolchain | C/C++, pkg-config, GCC/binutils, plus GLib resource, D-Bus and marshal generators, Wayland scanner, and JNI headers. ATL needs GTK 4.14 or higher, EGL/GL, Wayland protocols 1.12 or higher, OpenXR and Vulkan headers, ALSA, FFmpeg's libavcodec 59 or higher and libswscale, libportal, SQLite, DRM, GUdev, WebKitGTK 6, libsecret, speech-dispatcher, and Fontconfig. |
 | Bionic translation | The commit in `ci/fedora/sources.sh` supplies `libc_bio` and `libdl_bio`. Its host dependencies include EGL, elfutils, libbsd and libunwind 1.8 or higher. |
 | Standalone ART | The commit in `ci/fedora/sources.sh` provides the JVM, Android bootclasspath JARs, JNI libraries, `libandroidfw`, and `dx`. The ART build also consumes ICU, libcap, expat, LZ4, OpenSSL, libunwind, and zlib headers. Build ART using the checksum-pinned Temurin JDK 8 tarball. |
 | wolfSSL/JNI | Build before ART using upstream-recommended wolfSSL v5.8.2-stable, pinned to its peeled commit in `ci/fedora/sources.sh`. |
-| ATL Java and JNI generator | The Fedora 43 JDK 17 compiles ATL Java sources to the Java 8 target used by ART's `dx`. ASM and ASM Tree 9.8 and GNU getopt 1.0.13 use explicit Meson paths and SHA-256 digests. |
+| ATL Java and JNI generator | The Fedora 43 JDK 21 compiles ATL Java sources to the Java 8 target used by ART's `dx`. ASM and ASM Tree 9.8 and GNU getopt 1.0.13 use explicit Meson paths and SHA-256 digests. |
 | Optional features | The job omits GTK layer shell and uses the framework resource APK already tracked by ATL when `aapt` is absent. Optional OpenSL ES is outside the smoke build. Its inspected upstream HEAD is `c6982620c7dadeb90220b23c575b25eeffda765f`. |
 
 The runner checks the official AdaptiveIconDemo APK against both its pinned

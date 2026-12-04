@@ -21,10 +21,10 @@ jobs:
     steps:
       - name: Install Fedora build and smoke dependencies
         run: |
-          dnf -y --repo=fedora --setopt=install_weak_deps=False install \
+          dnf -y --repo=fedora --repo=updates --setopt=install_weak_deps=False install \
             git ca-certificates curl tar gzip which file patch findutils diffutils procps-ng \
             gcc gcc-c++ binutils make autoconf automake libtool cmake meson ninja-build \
-            pkgconf-pkg-config python3 zip unzip java-17-openjdk-devel \
+            pkgconf-pkg-config python3 zip unzip java-21-openjdk-devel \
             alsa-lib-devel elfutils-libelf-devel expat-devel ffmpeg-free-devel fontconfig-devel \
             glib2-devel gtk4-devel libbsd-devel libcap-devel libdrm-devel libgudev-devel \
             libicu-devel libpng-devel libportal-devel libsecret-devel libselinux-devel libunwind-devel \

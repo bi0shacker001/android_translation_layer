@@ -63,7 +63,7 @@ fetch_checked "$maven/org/ow2/asm/asm-tree/9.8/asm-tree-9.8.jar" \
 fetch_checked "$maven/gnu/getopt/java-getopt/1.0.13/java-getopt-1.0.13.jar" \
     f09dc6369ffc4fe4362cbd49b6ac6c4a7471375ac5d884c71b0a625a889c38c4 getopt.jar
 
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk
 export PATH="$JAVA_HOME/bin:$PATH"
 meson setup atl-build "$atl_source" --prefix="$prefix" --libdir=lib \
     -Ddownload_tool_deps=false -Dasm_jar_path="$build_root/asm.jar" \
