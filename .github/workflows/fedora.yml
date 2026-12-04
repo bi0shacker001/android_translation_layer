@@ -51,6 +51,10 @@ jobs:
         run: |
           java --class-path "$RUNNER_TEMP/atl/atl-build/src/api-impl/hax.jar" \
             ci/fedora/NotificationChannelBubblesTest.java
+      - name: Check launcher shortcut capacity
+        run: |
+          java --class-path "$RUNNER_TEMP/atl/atl-build/src/api-impl/hax.jar" \
+            ci/fedora/ShortcutCapacityTest.java
       - name: Launch the pinned upstream fixture
         run: bash ci/fedora/smoke.sh "$RUNNER_TEMP/atl" "$RUNNER_TEMP/atl-logs"
       - name: Upload build and launch logs
