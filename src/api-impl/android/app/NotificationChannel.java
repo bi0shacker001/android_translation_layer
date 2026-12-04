@@ -5,6 +5,8 @@ import android.net.Uri;
 
 public class NotificationChannel {
 
+	private boolean allowBubbles;
+
 	public NotificationChannel(String id, CharSequence name, int importance) {}
 
 	public void setLockscreenVisibility(int a) {}
@@ -21,4 +23,12 @@ public class NotificationChannel {
 	public Uri getSound() { return null; }
 	public void setDescription(String description) {}
 	public void setBypassDnd(boolean bypassDnd) {}
+
+	public void setAllowBubbles(boolean allowBubbles) {
+		this.allowBubbles = allowBubbles;
+	}
+
+	public boolean canBubble() {
+		return allowBubbles;
+	}
 }
