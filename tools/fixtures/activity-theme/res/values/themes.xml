@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <attr name="fixtureWidth" format="dimension" />
+    <attr name="fixtureInheritedWidth" format="dimension" />
+
+    <style name="BaseFixtureTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="fixtureWidth">?attr/fixtureInheritedWidth</item>
+        <item name="fixtureInheritedWidth">24px</item>
+    </style>
+    <style name="FirstTheme" parent="@style/BaseFixtureTheme" />
+
+    <style name="SecondParentTheme" parent="@style/BaseFixtureTheme">
+        <item name="fixtureInheritedWidth">40px</item>
+    </style>
+    <style name="SecondTheme" parent="@style/SecondParentTheme" />
+</resources>
