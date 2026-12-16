@@ -1,0 +1,30 @@
+name: ATL native Fedora 45 build
+on:
+  push:
+    branches: [develop, 'review/atl-*']
+  pull_request:
+    branches: [develop]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: atl-fedora-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fedora45:
+    runs-on: ubuntu-24.04
+    container: fedora:45
+    timeout-minutes: 55
+    steps:
+      - name: Prepare source checkout
+        run: dnf -y install git
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build fork and pinned native runtime
+        run: bash .github/atl/fedora-build.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: atl-fedora-45-x86_64-build-receipts
+          path: out/
+          if-no-files-found: error
