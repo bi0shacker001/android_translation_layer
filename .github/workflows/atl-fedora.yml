@@ -1,9 +1,5 @@
 name: ATL native Fedora 45 build
 on:
-  push:
-    branches: [develop, 'review/atl-*']
-  pull_request:
-    branches: [develop]
   workflow_dispatch:
 permissions:
   contents: read
