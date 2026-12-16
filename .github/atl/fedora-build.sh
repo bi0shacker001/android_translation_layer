@@ -158,7 +158,16 @@ while IFS= read -r -d '' elf; do
       [[ "$(LC_ALL=C chrpath -l "$elf")" == "$elf: $tag=$new" ]]
       ;;
   esac
-done < <(find "$prefix/lib/art" -type f -print0)
+done < <(find -P "$prefix" -type f -print0)
+# Independently inspect the ELF dynamic tags, including any chrpath
+# cannot read. Only regular files beneath the prefix are inspected.
+while IFS= read -r -d '' elf; do
+  if ! dynamic=$(LC_ALL=C readelf -d "$elf" 2>/dev/null); then continue; fi
+  if grep -E '\((RPATH|RUNPATH)\)' <<<"$dynamic" | grep -F '${ORIGIN}'; then
+    printf 'Braced ORIGIN remains in %s\n' "$elf" >&2
+    exit 1
+  fi
+done < <(find -P "$prefix" -type f -print0)
 rpm_top="$work/rpm"
 install -d "$rpm_top/SOURCES"
 tar -C "$prefix" -cf "$rpm_top/SOURCES/runtime.tar.gz" .
