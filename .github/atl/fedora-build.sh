@@ -112,3 +112,50 @@ git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD > out/source-revision.t
 cp "$work/inputs.txt" out/source-inputs.txt
 rpm -qa | LC_ALL=C sort > out/fedora-build-packages.txt
 find "$prefix" -type f -printf '%P\n' | LC_ALL=C sort > out/staged-files.txt
+
+# Preserve upstream terms and provenance. Build-only Maven inputs are not packaged.
+notice="$prefix/atl-licenses"
+mkdir -p "$notice/atl"
+install -m 0644 LICENSE.txt "$notice/atl/LICENSE.txt"
+install -Dm 0644 res/framework-res/NOTICE "$notice/atl/res/framework-res/NOTICE"
+for component in art bionic wolfssl; do
+  (
+    cd "$work/sources/$component"
+    find . -type f \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' \
+      -o -iname 'copyright*' -o -iname 'third*party*' -o -name MODULE_LICENSE_APACHE2 \) -print0 |
+    while IFS= read -r -d '' file; do
+      install -Dm 0644 "$file" "$notice/$component/$file"
+    done
+  )
+  test -d "$notice/$component"
+done
+cp out/source-revision.txt out/source-inputs.txt "$notice/"
+cat > "$notice/LicenseRef-ATL-Bundled-Components.txt" <<'LICENSES'
+This test package bundles independently licensed dependencies; this identifier
+refers to their respective upstream licenses and notices in this directory,
+not a new license or a Fedora distribution license review. The source receipts
+identify the corresponding pinned source archives and ATL source commit.
+LICENSES
+rm -rf "$prefix/include" "$prefix/lib/pkgconfig"
+find "$prefix" -type f \( -name '*.a' -o -name '*.la' \) -delete
+dnf -y install --setopt=install_weak_deps=False rpm-build
+rpm_top="$work/rpm"
+install -d "$rpm_top/SOURCES"
+tar -C "$prefix" -cf "$rpm_top/SOURCES/runtime.tar.gz" .
+revision=$(cut -c1-12 out/source-revision.txt)
+rpmbuild -bb --define "_topdir $rpm_top" --define "atl_revision $revision" .github/atl/onii-atl.spec
+rpm_file=("$rpm_top"/RPMS/x86_64/onii-atl-*.rpm)
+test "${#rpm_file[@]}" = 1
+test -f "${rpm_file[0]}"
+install_root="$work/smoke-root"
+mkdir -p "$install_root"
+dnf -y --installroot "$install_root" --releasever=45 --setopt=install_weak_deps=False \
+  install "${rpm_file[0]}" coreutils glibc
+(
+  cd /
+  unset LD_LIBRARY_PATH
+  chroot "$install_root" /usr/bin/android-translation-layer --help
+) | tee out/installed-cli-help.txt
+grep -qi 'usage' out/installed-cli-help.txt
+cp "${rpm_file[0]}" out/
+(cd out && sha256sum ./*.rpm > sha256sums.txt)

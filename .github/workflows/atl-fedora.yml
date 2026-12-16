@@ -25,6 +25,6 @@ jobs:
         run: bash .github/atl/fedora-build.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: atl-fedora-45-x86_64-build-receipts
+          name: atl-fedora-45-x86_64-test-rpm
           path: out/
           if-no-files-found: error
