@@ -178,7 +178,10 @@ test "${#rpm_file[@]}" = 1
 test -f "${rpm_file[0]}"
 install_root="$work/smoke-root"
 mkdir -p "$install_root"
-dnf -y --installroot "$install_root" --releasever=45 --setopt=install_weak_deps=False \
+# An empty DNF5 installroot has no repo configuration. Resolve against
+# the enclosing Fedora 45 runner's repos while installing to the empty
+# root and its own RPM database; no build-host packages are inherited.
+dnf -y --use-host-config --installroot "$install_root" --releasever=45 --setopt=install_weak_deps=False \
   install "${rpm_file[0]}" coreutils glibc
 (
   cd /
