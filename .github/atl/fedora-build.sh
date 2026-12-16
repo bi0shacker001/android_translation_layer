@@ -138,7 +138,27 @@ identify the corresponding pinned source archives and ATL source commit.
 LICENSES
 rm -rf "$prefix/include" "$prefix/lib/pkgconfig"
 find "$prefix" -type f \( -name '*.a' -o -name '*.la' \) -delete
-dnf -y install --setopt=install_weak_deps=False rpm-build
+dnf -y install --setopt=install_weak_deps=False rpm-build chrpath
+# Fedora's RPATH check accepts $ORIGIN, but not the equivalent braced
+# spelling in the built ART libraries. chrpath changes only the path
+# string, preserving the existing dynamic tag and search order.
+while IFS= read -r -d '' elf; do
+  if ! record=$(LC_ALL=C chrpath -l "$elf" 2>/dev/null); then continue; fi
+  case "$record" in
+    *' RPATH='*) tag=RPATH ;;
+    *' RUNPATH='*) tag=RUNPATH ;;
+    *) continue ;;
+  esac
+  old=${record#*" $tag="}
+  case "$old" in
+    *'${ORIGIN}'*)
+      new=${old//\$\{ORIGIN\}/\$ORIGIN}
+      [[ "$new" != "$old" ]]
+      chrpath -r "$new" "$elf"
+      [[ "$(LC_ALL=C chrpath -l "$elf")" == "$elf: $tag=$new" ]]
+      ;;
+  esac
+done < <(find "$prefix/lib/art" -type f -print0)
 rpm_top="$work/rpm"
 install -d "$rpm_top/SOURCES"
 tar -C "$prefix" -cf "$rpm_top/SOURCES/runtime.tar.gz" .
