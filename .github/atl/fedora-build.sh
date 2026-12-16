@@ -12,7 +12,7 @@ mkdir -p "$work/sources" "$work/build-jars" "$work/tools" out
 root="$PWD"
 dnf -y install --setopt=install_weak_deps=False \
   gcc gcc-c++ make meson ninja-build autoconf automake libtool \
-  git curl tar unzip zip python3 findutils java-17-openjdk-devel pkgconf-pkg-config \
+  git curl tar unzip zip python3 findutils pkgconf-pkg-config \
   'pkgconfig(alsa)' 'pkgconfig(egl)' 'pkgconfig(gl)' 'pkgconfig(fontconfig)' \
   'pkgconfig(glib-2.0)' 'pkgconfig(gtk4)' 'pkgconfig(gudev-1.0)' 'pkgconfig(libportal)' \
   'pkgconfig(libdrm)' 'pkgconfig(libbsd)' 'pkgconfig(libelf)' 'pkgconfig(libunwind)' \
@@ -23,8 +23,8 @@ dnf -y install --setopt=install_weak_deps=False \
   'pkgconfig(expat)' 'pkgconfig(icu-uc)' 'pkgconfig(liblzma)' 'pkgconfig(zlib)' \
   ffmpeg-free-devel valgrind-devel
 
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk
 test -x "$JAVA_HOME/bin/javac"
+"$JAVA_HOME/bin/javac" -version
 export PATH="$work/tools:$JAVA_HOME/bin:$prefix/bin:$PATH"
 export PKG_CONFIG_PATH="$prefix/lib/pkgconfig"
 export LD_LIBRARY_PATH="$prefix/lib:$prefix/lib/art"
