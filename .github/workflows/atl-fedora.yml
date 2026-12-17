@@ -1,0 +1,71 @@
+name: ATL native Fedora 45 build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: atl-fedora-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fedora45:
+    runs-on: ubuntu-24.04
+    container: fedora:45
+    timeout-minutes: 55
+    steps:
+      - name: Prepare source checkout
+        run: dnf -y install git
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 06949ea498be5d498b5de9f34b7fd2b2d3257016
+          persist-credentials: false
+      - name: Verify source and stage only pinned Fedora CI helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = 06949ea498be5d498b5de9f34b7fd2b2d3257016
+          git fetch --no-tags --depth=1 origin 1c54f950c48464fc61ca3c8403fac77db5ea6080
+          git restore --source=1c54f950c48464fc61ca3c8403fac77db5ea6080 --worktree -- .github/atl/{fedora-build.sh,maven-build-deps.txt,onii-atl.spec}
+          git diff --exit-code HEAD
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build fork and pinned native runtime
+        run: bash .github/atl/fedora-build.sh
+      - name: Exercise package-keyed installation before portal interaction
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(cat out/source-revision.txt)" = 06949ea498be5d498b5de9f34b7fd2b2d3257016
+          dnf -y install dbus-daemon google-noto-sans-fonts mesa-dri-drivers xorg-x11-server-Xvfb xdotool
+          scratch=$(mktemp -d)
+          cd "$scratch"
+          curl -fsSL --retry 3 https://gitlab.com/android_translation_layer/atl_test_apks/-/raw/061e32a3172c8167b1746768d098f0e62d8f564b/AdaptiveIconDemo.apk -o renamed.apk
+          echo 'bf6726c3e56005a94d076810245519b63059bbdac09c93bf2f465669a3ad1423  renamed.apk' | sha256sum -c
+          export XDG_DATA_HOME="$scratch/data" XDG_RUNTIME_DIR="$scratch/run" ANDROID_APP_DATA_DIR="$scratch/apps"
+          mkdir -m700 data run apps apps/renamed.apk_
+          export GDK_BACKEND=x11 GDK_DEBUG=gl-egl GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 GTK_A11Y=none DISPLAY=:99
+          export LD_LIBRARY_PATH=/usr/lib64/onii-atl/lib:/usr/lib64/onii-atl/lib/art:/usr/lib64/onii-atl/lib/java/dex/android_translation_layer/natives
+          Xvfb :99 -screen 0 1280x720x24 -nolisten tcp &
+          timeout 10 bash -c 'until xdotool getdisplaygeometry; do sleep .2; done'
+          id=com.example.adaptiveicondemo
+          dest="$scratch/apps/_installed_apks_/$id.apk"
+          service="data/dbus-1/services/$id.service"
+          install_fixture() {
+            timeout -k 5 30 dbus-run-session -- /usr/lib64/onii-atl/bin/android-translation-layer --install "$scratch/renamed.apk" -l com/example/adaptiveicondemo/MainActivity || { rc=$?; echo "Installer status $rc without a desktop portal"; [[ "$rc" = 1 || "$rc" = 124 ]]; }
+            cmp renamed.apk "$dest"
+            grep -F "$dest" "$service"
+            test -d "apps/${id}_/lib"
+          }
+          echo original > apps/renamed.apk_/marker
+          install_fixture
+          test ! -e apps/renamed.apk_
+          grep -Fx original "apps/${id}_/marker"
+          mkdir apps/renamed.apk_
+          echo different > apps/renamed.apk_/marker
+          mv "$service" first.service
+          install_fixture
+          grep -Fx original "apps/${id}_/marker"
+          grep -Fx different apps/renamed.apk_/marker
