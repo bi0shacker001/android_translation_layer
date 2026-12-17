@@ -149,6 +149,8 @@ srcs = [
 	'android/content/pm/PackageInstaller.java',
 	'android/content/pm/PackageItemInfo.java',
 	'android/content/pm/PackageManager.java',
+	'android/content/pm/InstalledPackages.java',
+	'android/content/pm/IPackageDeleteObserver.java',
 	'android/content/pm/PackageParser.java',
 	'android/content/pm/PackageUserState.java',
 	'android/content/pm/PathPermission.java',

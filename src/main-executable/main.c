@@ -12,6 +12,7 @@
 #include "../api-impl-jni/content/android_content_Context.h"
 
 #include "actions.h"
+#include "uninstall.h"
 #include "back_button.h"
 #include "libc_bio_path_overrides.h"
 
@@ -140,6 +141,7 @@ JNIEnv *create_vm(char *api_impl_jar, char *apk_classpath, char *framework_res_a
 	int ret = JNI_CreateJavaVM(&jvm, (void **)&env, &args);
 	if (ret < 0) {
 		fprintf(stderr, "Unable to Launch JVM\n");
+		exit(1);
 	} else {
 		fprintf(stderr, "JVM launched successfully\n");
 	}
@@ -365,7 +367,132 @@ static void migrate_app_data(const char *legacy, const char *dest)
 	exit(1);
 }
 
-static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *hint, struct jni_callback_data *d)
+static char *dex_directory(void)
+{
+	char *dex_install_dir;
+	Dl_info libart_so_dl_info;
+	// JNI_CreateJavaVM chosen arbitrarily, what matters is that it's a symbol exported by by libart.so
+	// TODO: we shouldn't necessarily count on art being installed in the same prefix as we are
+	void *_JNI_CreateJavaVM = dlsym(RTLD_NEXT, "JNI_CreateJavaVM");
+	dladdr(_JNI_CreateJavaVM, &libart_so_dl_info);
+	// make sure we didn't get NULL
+	if (libart_so_dl_info.dli_fname) {
+		// it's simpler if we can modify the string, so strdup it
+		char *libart_so_full_path = strdup(libart_so_dl_info.dli_fname);
+		*strrchr(libart_so_full_path, '/') = '\0'; // now we should have something like /usr/lib64/art
+		dex_install_dir = g_strdup_printf("%s/%s", libart_so_full_path, REL_DEX_INSTALL_PATH);
+		free(libart_so_full_path);
+	} else {
+		fprintf(stderr, "error: couldn't find art install path\n");
+		exit(1);
+	}
+
+	return dex_install_dir;
+}
+
+static void load_framework(JNIEnv *env)
+{
+	/* -- register our JNI library under the appropriate classloader -- */
+
+	/* 'android/view/View' is part of the "hax.dex" package, any other class from that package would serve just as well */
+	jobject class_loader = J__Class__getClassLoader(env, _CACHED_CLASS(View));
+
+	jobject java_runtime = J__Runtime__getRuntime(env);
+
+	/* this method is private, but it seems we get away with calling it from C */
+	J__Runtime__loadLibrary(env, java_runtime, _JSTRING("translation_layer_main"), class_loader);
+}
+
+// Parse installed manifests in a framework-only VM. Keep native and Java
+// diagnostics off stdout so it contains exactly one JSON document.
+static int package_command(const char *package, gboolean keep_data, gboolean confirm)
+{
+	if (package && (!g_regex_match_simple("\\A[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+\\z", package, 0, 0) ||
+	                strlen(package) > 247)) {
+		g_printerr("Invalid package name\n");
+		return 1;
+	}
+
+	const char *configured = g_getenv("ANDROID_APP_DATA_DIR");
+	g_autofree char *base = configured && *configured ? g_canonicalize_filename(configured, NULL) :
+	                       g_build_filename(g_get_user_data_dir(), "android_translation_layer", NULL);
+	app_data_dir = g_strconcat(base, "/", NULL);
+	int output = dup(STDOUT_FILENO);
+	if (output < 0 || dup2(STDERR_FILENO, STDOUT_FILENO) < 0)
+		return 1;
+
+	g_autofree char *prefix = dex_directory();
+	g_autofree char *api = find_jar_or_die(API_IMPL_JAR_PATH_LOCAL, REL_API_IMPL_JAR_INSTALL_PATH, prefix);
+	g_autofree char *framework = find_jar_or_die(FRAMEWORK_RES_PATH_LOCAL, REL_FRAMEWORK_RES_INSTALL_PATH, prefix);
+	g_autofree char *natives = g_build_filename(prefix, REL_API_IMPL_NATIVES_INSTALL_PATH, NULL);
+	JNIEnv *env = create_vm(api, "", framework, NULL, natives, NULL, NULL, NULL);
+	if (!env)
+		return 1;
+	(*env)->GetJavaVM(env, &jvm);
+	load_framework(env);
+	if ((*env)->ExceptionCheck(env))
+		goto failure;
+	jclass cls = (*env)->FindClass(env, "android/content/pm/InstalledPackages");
+	if (!cls)
+		goto failure;
+	jmethodID query = (*env)->GetStaticMethodID(env, cls, "query", "(Ljava/lang/String;)[B");
+	if (!query)
+		goto failure;
+	jbyteArray bytes = (*env)->CallStaticObjectMethod(env, cls, query, package ? _JSTRING(package) : NULL);
+	if ((*env)->ExceptionCheck(env))
+		goto failure;
+	if (package) {
+		close(output);
+		if (!bytes) {
+			g_printerr("No matching installed APK for %s\n", package);
+			return 1;
+		}
+		int status = uninstall_package(base, package, keep_data, confirm);
+		if (status == 1)
+			g_printerr("Uninstall of %s incomplete\n", package);
+		return status;
+	}
+
+	jsize length = (*env)->GetArrayLength(env, bytes);
+	jbyte *data = (*env)->GetByteArrayElements(env, bytes, NULL);
+	if (!data)
+		goto failure;
+	FILE *stream = fdopen(output, "w");
+	gboolean ok = stream && fwrite(data, 1, length, stream) == (size_t)length &&
+	              fputc('\n', stream) != EOF && fclose(stream) == 0;
+	(*env)->ReleaseByteArrayElements(env, bytes, data, JNI_ABORT);
+	return ok ? 0 : 1;
+
+failure:
+	(*env)->ExceptionDescribe(env);
+	return 1;
+}
+
+static int parse_package_command(int argc, char **argv)
+{
+	gboolean list = FALSE, keep = FALSE, confirm = FALSE;
+	const char *package = NULL;
+	for (int i = 1; i < argc; i++) {
+		if (!strcmp(argv[i], "--list") && !list)
+			list = TRUE;
+		else if (!strcmp(argv[i], "--keep-data") && !keep)
+			keep = TRUE;
+		else if ((!strcmp(argv[i], "--uninstall") || !strcmp(argv[i], "--confirm-uninstall")) && !package && i + 1 < argc) {
+			confirm = !strcmp(argv[i], "--confirm-uninstall");
+			package = argv[++i];
+		} else if (g_str_has_prefix(argv[i], "--uninstall=") && !package)
+			package = argv[i] + strlen("--uninstall=");
+		else
+			goto invalid;
+	}
+	if ((list && !package && !keep) || (!list && package))
+		return package_command(package, keep, confirm);
+invalid:
+	g_printerr("Expected --list or --uninstall PACKAGE [--keep-data]\n");
+	return 1;
+}
+
+static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gchar *hint, struct jni_callback_data *d)
 {
 	if (window) { // this is not the first launch, but a DBus request to open an URI in the running app
 		fprintf(stderr, "opening uri over DBus %p\n", files[0]);
@@ -405,22 +532,7 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	char *apk_classpath = g_strjoinv(":", apk_classpaths);
 	g_free(apk_classpaths);
 
-	Dl_info libart_so_dl_info;
-	// JNI_CreateJavaVM chosen arbitrarily, what matters is that it's a symbol exported by by libart.so
-	// TODO: we shouldn't necessarily count on art being installed in the same prefix as we are
-	void *_JNI_CreateJavaVM = dlsym(RTLD_NEXT, "JNI_CreateJavaVM");
-	dladdr(_JNI_CreateJavaVM, &libart_so_dl_info);
-	// make sure we didn't get NULL
-	if (libart_so_dl_info.dli_fname) {
-		// it's simpler if we can modify the string, so strdup it
-		char *libart_so_full_path = strdup(libart_so_dl_info.dli_fname);
-		*strrchr(libart_so_full_path, '/') = '\0'; // now we should have something like /usr/lib64/art
-		dex_install_dir = g_strdup_printf("%s/%s", libart_so_full_path, REL_DEX_INSTALL_PATH);
-		free(libart_so_full_path);
-	} else {
-		fprintf(stderr, "error: couldn't find art install path\n");
-		exit(1);
-	}
+	dex_install_dir = dex_directory();
 
 	char *app_data_dir_base = getenv("ANDROID_APP_DATA_DIR");
 	if (!app_data_dir_base) {
@@ -493,15 +605,7 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	_SET_STATIC_INT_FIELD(display_class, "window_width", d->window_width);
 	_SET_STATIC_INT_FIELD(display_class, "window_height", d->window_height);
 
-	/* -- register our JNI library under the appropriate classloader -- */
-
-	/* 'android/view/View' is part of the "hax.dex" package, any other class from that package would serve just as well */
-	jobject class_loader = J__Class__getClassLoader(env, _CACHED_CLASS(View));
-
-	jobject java_runtime = J__Runtime__getRuntime(env);
-
-	/* this method is private, but it seems we get away with calling it from C */
-	J__Runtime__loadLibrary(env, java_runtime, _JSTRING("translation_layer_main"), class_loader);
+	load_framework(env);
 
 	// some apps need the apk path since they directly read their apk
 	apk_path = strdup(apk_classpath);
@@ -891,6 +995,11 @@ int main(int argc, char **argv)
 
 	libc_bio_set_apply_path_overrides_func(apply_path_overrides);
 
+	if (argc > 1 && (!strcmp(argv[1], "--list") || !strcmp(argv[1], "--uninstall") ||
+	                 !strcmp(argv[1], "--confirm-uninstall") || !strcmp(argv[1], "--keep-data") ||
+	                 g_str_has_prefix(argv[1], "--uninstall=")))
+		return parse_package_command(argc, argv);
+
 	struct jni_callback_data *callback_data = malloc(sizeof(struct jni_callback_data));
 	callback_data->apk_main_activity_class = NULL;
 	callback_data->apk_instrumentation_class = NULL;
@@ -907,10 +1016,13 @@ int main(int argc, char **argv)
 
 	// cmdline related setup
 	init_cmd_parameters(G_APPLICATION(app), callback_data);
+	g_application_set_option_context_description(G_APPLICATION(app),
+	    "  --list                              List installed packages as JSON\n"
+	    "  --uninstall PACKAGE [--keep-data]   Remove an installed package, optionally retaining its data");
 	g_application_set_option_context_summary(G_APPLICATION(app), "a translation layer for running android applications natively on Linux");
 
 	g_signal_connect(app, "activate", G_CALLBACK(activate), callback_data);
-	g_signal_connect(app, "open", G_CALLBACK(open), callback_data);
+	g_signal_connect(app, "open", G_CALLBACK(open_files), callback_data);
 	g_action_map_add_action_entries(G_ACTION_MAP(app), action_entries, action_entries_count, NULL);
 	status = g_application_run(G_APPLICATION(app), argc, argv);
 	remove_ongoing_notifications();
