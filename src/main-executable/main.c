@@ -17,6 +17,7 @@
 
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <libgen.h>
 #include <locale.h>
 #include <stdio.h>
@@ -335,6 +336,35 @@ static gboolean install_dbus_service_file(const char *package_name, const char *
 	return TRUE;
 }
 
+static void migrate_app_data(const char *legacy, const char *dest)
+{
+	if (!strcmp(legacy, dest))
+		return;
+
+	struct stat st;
+	if (lstat(legacy, &st) < 0) {
+		if (errno == ENOENT)
+			return;
+		fprintf(stderr, "can't inspect %s: %m\n", legacy);
+		exit(1);
+	}
+	if (!S_ISDIR(st.st_mode)) {
+		fprintf(stderr, "expected a data directory at %s\n", legacy);
+		exit(1);
+	}
+
+	// Never replace an existing directory, even if it is empty.
+	if (renameat2(AT_FDCWD, legacy, AT_FDCWD, dest, RENAME_NOREPLACE) == 0)
+		return;
+	if (errno == EEXIST && lstat(dest, &st) == 0) {
+		if (S_ISDIR(st.st_mode))
+			return;
+		errno = ENOTDIR;
+	}
+	fprintf(stderr, "can't move app data from %s to %s: %m\n", legacy, dest);
+	exit(1);
+}
+
 static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *hint, struct jni_callback_data *d)
 {
 	if (window) { // this is not the first launch, but a DBus request to open an URI in the running app
@@ -410,10 +440,20 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 		}
 	}
 
-	// TODO: we should possibly use the app id instead, but we don't currently have a way to get that soon enough
-	// arguably both the app id and the apk name might have an issue with duplicates, but if two apks use the same app id, chances are it's less of an issue than when two apks have the same name
-	// !IMPORTANT! Unity can't comprehend that a directory name could end in .apk, so we have to avoid that here by adding `_`
-	app_data_dir = g_strdup_printf("%s/%s_/", app_data_dir_base, apk_name);
+	// Installed APKs are named <package>.apk. Keep standalone APKs keyed
+	// by filename until the manifest supplies the package during install.
+	g_autoptr(GFile) installed_dir = g_file_new_build_filename(app_data_dir_base, "_installed_apks_", NULL);
+	g_autofree char *legacy_dir = g_strdup_printf("%s/%s_", app_data_dir_base, apk_name);
+	if (!d->install && !d->install_internal && g_file_has_parent(files[0], installed_dir) &&
+	    g_str_has_suffix(apk_name, ".apk") && strlen(apk_name) > 4) {
+		g_autofree char *id = g_strndup(apk_name, strlen(apk_name) - 4);
+		g_autofree char *dir = g_strdup_printf("%s/%s_", app_data_dir_base, id);
+		migrate_app_data(legacy_dir, dir);
+		app_data_dir = g_strconcat(dir, "/", NULL);
+	} else {
+		// Unity can't handle directory names ending in .apk.
+		app_data_dir = g_strconcat(legacy_dir, "/", NULL);
+	}
 
 	ret = mkdir(app_data_dir, DEFFILEMODE | S_IXUSR | S_IXGRP | S_IXOTH);
 	if (ret && errno != EEXIST) {
@@ -572,6 +612,11 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 			exit(1);
 		}
 
+		if (!package_name || !*package_name || strchr(package_name, '/')) {
+			fprintf(stderr, "error: invalid APK package name\n");
+			exit(1);
+		}
+
 		XdpPortal *portal = xdp_portal_new();
 
 		const char *app_label = _CSTRING(J__Application__get_app_label(env, application_object));
@@ -615,15 +660,28 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 			}
 		}
 
-		gchar *dest_name = g_strdup_printf("%s.apk", package_name);
-		GFile *dest = g_file_new_build_filename(app_data_dir_base, "_installed_apks_", d->install_internal ? dest_name : apk_name, NULL);
-		free(dest_name);
-		printf("installing %s to %s\n", apk_name, g_file_get_path(dest));
-		g_file_make_directory(g_file_get_parent(dest), NULL, NULL);
+		g_autofree char *dest_name = g_strdup_printf("%s.apk", package_name);
+		g_autoptr(GFile) dest = g_file_get_child(installed_dir, dest_name);
 		GError *err = NULL;
-		g_file_copy(files[0], dest, G_FILE_COPY_OVERWRITE, NULL, NULL, NULL, &err);
-		if (err)
+		if (!g_file_make_directory(installed_dir, NULL, &err)) {
+			if (!g_error_matches(err, G_IO_ERROR, G_IO_ERROR_EXISTS)) {
+				fprintf(stderr, "can't create APK directory: %s\n", err->message);
+				exit(1);
+			}
+			g_clear_error(&err);
+		}
+
+		printf("installing %s to %s\n", apk_name, g_file_peek_path(dest));
+		if (!g_file_equal(files[0], dest) &&
+		    !g_file_copy(files[0], dest, G_FILE_COPY_OVERWRITE, NULL, NULL, NULL, &err)) {
 			fprintf(stderr, "error copying apk: %s\n", err->message);
+			exit(1);
+		}
+
+		g_autofree char *dir = g_strdup_printf("%s/%s_", app_data_dir_base, package_name);
+		migrate_app_data(legacy_dir, dir);
+		g_free(app_data_dir);
+		app_data_dir = g_strconcat(dir, "/", NULL);
 
 		if (d->install_internal)
 			exit(0);
@@ -652,7 +710,7 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 			g_string_append_printf(exec_cmd, "-w %d ", d->window_width);
 		if (d->window_height)
 			g_string_append_printf(exec_cmd, "-h %d ", d->window_height);
-		g_string_append_printf(exec_cmd, "%s", g_file_get_path(dest));
+		g_string_append_printf(exec_cmd, "%s", g_file_peek_path(dest));
 
 		gboolean dbus_activatable = install_dbus_service_file(package_name, exec_cmd->str);
 
