@@ -1,0 +1,47 @@
+name: ATL native Fedora 45 build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: atl-fedora-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fedora45:
+    runs-on: ubuntu-24.04
+    container: fedora:45
+    timeout-minutes: 55
+    steps:
+      - name: Prepare source checkout
+        run: dnf -y install git
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: 11ec57b04d55f97d7d0422a377e67ad6db91c00e
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: ci-files
+          sparse-checkout: .github/atl
+      - run: cp -r ci-files/.github .
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build fork and pinned native runtime
+        run: bash .github/atl/fedora-build.sh
+      - name: Exercise isolated installed CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/atl-native/smoke-root"
+          mkdir -p "$root/tmp/atl/_installed_apks_" "$root/tmp/home" "$root/tmp/share"
+          export HOME=/tmp/home XDG_DATA_HOME=/tmp/share ANDROID_APP_DATA_DIR=/tmp/atl
+          cli() { chroot "$root" /usr/bin/android-translation-layer "$@"; }
+          cli --list | python3 -c 'import json,sys; assert json.load(sys.stdin)==[]'
+          if cli --uninstall ../other; then exit 1; fi
+          if cli --uninstall org.example.absent; then exit 1; fi
+          if cli --list --keep-data; then exit 1; fi
+          ln -s /tmp/home "$root/tmp/atl/_installed_apks_/org.example.link.apk"
+          if cli --uninstall org.example.link; then exit 1; fi
+          test -L "$root/tmp/atl/_installed_apks_/org.example.link.apk"
