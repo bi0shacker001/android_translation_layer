@@ -15,6 +15,7 @@ import glob
 import json
 import os
 import platform
+import re
 import shutil
 import signal
 import subprocess
@@ -72,6 +73,8 @@ class Run:
         wayland = os.path.basename([s for s in sockets if not s.endswith('.lock')][0])
         home = '/tmp/home'
         os.makedirs(home, exist_ok=True)
+        # ATL creates its default data directory, but not one named by ANDROID_APP_DATA_DIR.
+        os.makedirs(self.data, exist_ok=True)
         self.env.update(XDG_RUNTIME_DIR=xdg, WAYLAND_DISPLAY=wayland, SWAYSOCK=ipc[0],
                         GDK_BACKEND='wayland', LIBGL_ALWAYS_SOFTWARE='1', HOME=home,
                         XDG_DATA_HOME=f'{home}/.local/share', ANDROID_APP_DATA_DIR=self.data + '/')
@@ -194,10 +197,15 @@ class Run:
         for n in (1, 2):
             seen = self.launch(f'probe-run{n}', apk, PROBE_ACTIVITY, 120, until='ATLPROBE DONE')
             lines = {}
-            for line in seen['log'].splitlines():
-                parts = line.split(' ', 3)
-                if len(parts) >= 3 and parts[0] == 'ATLPROBE' and parts[1] != 'DONE':
-                    lines[parts[1]] = (parts[2], parts[3] if len(parts) > 3 else '')
+            # Native log output can land on the same line, so match anywhere in it.
+            for m in re.finditer(r'ATLPROBE (\S+) (PASS|FAIL|SKIP|INFO) ?([^\n]*)', seen['log']):
+                lines[m.group(1)] = (m.group(2), m.group(3).strip())
+            print(f'::group::probe run {n}: {len(lines)} checks reported', flush=True)
+            for cid, (st, detail) in sorted(lines.items()):
+                print(f'  {cid} {st} {detail}'[:300], flush=True)
+            if not seen['reached']:
+                print(self.tail(seen['log'], 40).replace(' | ', '\n'), flush=True)
+            print('::endgroup::', flush=True)
             results[n] = (seen, lines)
         seen1, run1 = results[1]
         seen2, run2 = results[2]
@@ -247,6 +255,10 @@ class Run:
                 continue
             seen = self.launch(rid[4:], f"{self.fixtures_dir}/{fx['file']}", fx['activity'].replace('.', '/'), 25,
                                extra_env=fx.get('env'))
+            if not seen['alive'] or not seen['windows'] or seen['problem']:
+                print(f'::group::{rid} log tail', flush=True)
+                print('\n'.join(seen['log'].strip().splitlines()[-40:]), flush=True)
+                print('::endgroup::', flush=True)
             if not seen['alive']:
                 self.row(rid, 'crashed', f"exit {seen['code']}: {self.tail(seen['log'])}")
             elif not seen['windows']:
