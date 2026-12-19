@@ -62,6 +62,18 @@ You can pass `--install` on the cmdline to "install" an apk instead of launching
 the apk to `_installed_apks_` in the data dir (`~/.local/share/android_translation_layer/` by default),
 and use the xdp portal to install a `.desktop` file.
 
+### List and uninstall packages
+
+`android-translation-layer --list` prints a JSON array ordered by package name.
+Each object contains `packageName`, `label`, `versionName` and `versionCode`.
+Only APKs whose filenames match their manifest package names are included.
+
+`android-translation-layer --uninstall org.example.app` removes the installed
+APK, launcher, D-Bus service and application data. Add `--keep-data` to keep
+the data directory except for extracted libraries. Close the app first.
+If cleanup fails, the command exits with a nonzero status and retains the APK
+so you can retry. Earlier cleanup steps may already have completed.
+
 ### Tweaks
 ##### Resolution Changes
 Some apps don't like runtime changes to resolution. To sidestep this, we allow for specifying the initial resolution.

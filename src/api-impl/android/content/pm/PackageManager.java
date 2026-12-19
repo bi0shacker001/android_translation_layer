@@ -43,7 +43,6 @@ import java.util.*;
 class IPackageInstallObserver {}
 class VerificationParams {}
 class ContainerEncryptionParams {}
-class IPackageDeleteObserver {}
 class IPackageDataObserver {}
 class IPackageStatsObserver {}
 class VerifierDeviceIdentity {}
@@ -1770,8 +1769,19 @@ public class PackageManager {
 	 * @see #GET_UNINSTALLED_PACKAGES
 	 */
 	public List<PackageInfo> getInstalledPackages(int flags) {
-		List<PackageInfo> ret = new ArrayList<PackageInfo>();
-		ret.add(package_info);
+		List<PackageInfo> ret;
+		try {
+			ret = InstalledPackages.list(flags, null);
+		} catch (java.io.IOException e) {
+			throw new IllegalStateException("Cannot enumerate installed packages", e);
+		}
+		// An APK launched without being installed is still running, so it is
+		// part of what Android would report as installed.
+		boolean found = false;
+		for (PackageInfo info : ret)
+			found |= info.packageName.equals(package_info.packageName);
+		if (!found && package_info != null)
+			ret.add(0, package_info);
 		return ret;
 	}
 
@@ -1848,7 +1858,7 @@ public class PackageManager {
 	 * @hide
 	 */
 	public List<PackageInfo> getInstalledPackages(int flags, int userId) {
-		return null;
+		return getInstalledPackages(flags);
 	}
 
 	/**
@@ -2132,7 +2142,11 @@ public class PackageManager {
 	 * @see #GET_UNINSTALLED_PACKAGES
 	 */
 	public List<ApplicationInfo> getInstalledApplications(int flags) {
-		return null;
+		List<ApplicationInfo> ret = new ArrayList<ApplicationInfo>();
+		for (PackageInfo info : getInstalledPackages(flags))
+			if (info.applicationInfo != null)
+				ret.add(info.applicationInfo);
+		return ret;
 	}
 
 	/**
@@ -2968,6 +2982,10 @@ public class PackageManager {
 	 *
 	 */
 	public PackageInfo getPackageArchiveInfo(String archiveFilePath, int flags) {
+		return readArchive(archiveFilePath, flags);
+	}
+
+	static PackageInfo readArchive(String archiveFilePath, int flags) {
 		PackageParser packageParser = new PackageParser(archiveFilePath);
 		DisplayMetrics metrics = new DisplayMetrics();
 		metrics.setToDefaults();
@@ -3169,15 +3187,43 @@ public class PackageManager {
 	 *
 	 * @param packageName The name of the package to delete
 	 * @param observer An observer callback to get notified when the package deletion is
-	 * complete. {@link android.content.pm.IPackageDeleteObserver#packageDeleted(boolean)} will be
+	 * complete. {@link android.content.pm.IPackageDeleteObserver#packageDeleted(String, int)} will be
 	 * called when that happens.  observer may be null to indicate that no callback is desired.
 	 * @param flags - possible values: {@link #DELETE_KEEP_DATA},
 	 * {@link #DELETE_ALL_USERS}.
 	 *
 	 * @hide
 	 */
-	public void deletePackage(String packageName, IPackageDeleteObserver observer, int flags) {
-		return;
+	public void deletePackage(final String packageName, final IPackageDeleteObserver observer, final int flags) {
+		if (packageName == null || !packageName.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))
+			throw new IllegalArgumentException("Invalid package name");
+		if ((flags & ~DELETE_KEEP_DATA) != 0)
+			throw new IllegalArgumentException("Unsupported delete flags");
+
+		// ATL cannot grant privileged Android package management permissions.
+		// Ask the desktop user before removing anything, off the caller's UI thread.
+		new Thread(new Runnable() {
+			@Override
+			public void run() {
+				int result = DELETE_FAILED_INTERNAL_ERROR;
+				try {
+					ProcessBuilder command = new ProcessBuilder("android-translation-layer", "--confirm-uninstall", packageName);
+					if ((flags & DELETE_KEEP_DATA) != 0)
+						command.command().add("--keep-data");
+					int status = command.inheritIO().start().waitFor();
+					if (status == 0)
+						result = DELETE_SUCCEEDED;
+					else if (status == 2)
+						result = DELETE_FAILED_USER_RESTRICTED;
+				} catch (java.io.IOException e) {
+					Slog.e("PackageManager", "Cannot start uninstaller", e);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+				if (observer != null)
+					observer.packageDeleted(packageName, result);
+			}
+		}, "ATL uninstall").start();
 	}
 
 	/**
