@@ -1,0 +1,322 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Headless ATL compatibility check (tracker #1007, layer A of #1003).
+
+Runs inside a disposable CI container with the package CI just built installed.
+Starts a headless sway, then:
+  T1  package lifecycle through the CLI (install, list, uninstall, keep data)
+  T2  the atl-probe app, twice (API checks; the second run proves persistence)
+  T3  each pinned test app for a fixed time (window mapped, alive, not blank)
+Writes results.json, summary.md, screenshots and logs to the output directory and
+exits 1 only when a result is worse than tests/compat/expected-<target>.json.
+"""
+import argparse
+import glob
+import json
+import os
+import platform
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+ATL = 'android-translation-layer'
+PROBE_PKG = 'org.oniirainbow.atlprobe'
+PROBE_ACTIVITY = 'org/oniirainbow/atlprobe/ProbeActivity'
+HOST_ABI = {'x86_64': 'x86_64', 'aarch64': 'arm64-v8a'}[platform.machine()]
+RANK = {'pass': 0}  # anything else counts as not passing
+
+
+class Run:
+    def __init__(self, out, fixtures_dir, target, expected_path):
+        self.out = out
+        self.fixtures_dir = fixtures_dir
+        self.target = target
+        self.expected_path = expected_path
+        self.rows = []
+        self.data = '/tmp/atl-data'
+        self.env = dict(os.environ)
+        os.makedirs(f'{out}/screens', exist_ok=True)
+        os.makedirs(f'{out}/logs', exist_ok=True)
+
+    def row(self, rid, status, detail='', screen=None):
+        self.rows.append({'id': rid, 'status': status, 'detail': detail, 'screen': screen})
+        print(f'RESULT {rid} {status} {detail}', flush=True)
+
+    # --- display ---
+    def start_sway(self):
+        xdg = '/tmp/xdg'
+        shutil.rmtree(xdg, ignore_errors=True)
+        os.makedirs(xdg, mode=0o700)
+        cfg = '/tmp/sway.cfg'
+        with open(cfg, 'w') as f:
+            f.write('output HEADLESS-1 resolution 1280x800\n'
+                    'default_border none\n'
+                    'focus_on_window_activation focus\n')
+        env = dict(os.environ, XDG_RUNTIME_DIR=xdg, WLR_BACKENDS='headless',
+                   WLR_RENDERER='pixman', WLR_LIBINPUT_NO_DEVICES='1')
+        self.sway_log = open(f'{self.out}/logs/sway.log', 'w')
+        self.sway = subprocess.Popen(['sway', '--unsupported-gpu', '-c', cfg], env=env,
+                                     stdout=self.sway_log, stderr=subprocess.STDOUT)
+        for _ in range(100):
+            sockets = glob.glob(f'{xdg}/wayland-*')
+            ipc = glob.glob(f'{xdg}/sway-ipc.*.sock')
+            if [s for s in sockets if not s.endswith('.lock')] and ipc:
+                break
+            if self.sway.poll() is not None:
+                raise SystemExit('sway exited; see logs/sway.log')
+            time.sleep(0.1)
+        else:
+            raise SystemExit('sway did not create its sockets')
+        wayland = os.path.basename([s for s in sockets if not s.endswith('.lock')][0])
+        home = '/tmp/home'
+        os.makedirs(home, exist_ok=True)
+        self.env.update(XDG_RUNTIME_DIR=xdg, WAYLAND_DISPLAY=wayland, SWAYSOCK=ipc[0],
+                        GDK_BACKEND='wayland', LIBGL_ALWAYS_SOFTWARE='1', HOME=home,
+                        XDG_DATA_HOME=f'{home}/.local/share', ANDROID_APP_DATA_DIR=self.data + '/')
+        self.env.pop('DISPLAY', None)
+
+    def windows(self):
+        try:
+            tree = json.loads(subprocess.run(['swaymsg', '-t', 'get_tree', '-r'], env=self.env,
+                                             capture_output=True, text=True, timeout=10).stdout)
+        except Exception:
+            return []
+        found = []
+
+        def walk(node):
+            if node.get('pid') and node.get('type') in ('con', 'floating_con'):
+                found.append(node)
+            for child in node.get('nodes', []) + node.get('floating_nodes', []):
+                walk(child)
+        walk(tree)
+        return found
+
+    def screenshot(self, name):
+        path = f'{self.out}/screens/{name}.png'
+        r = subprocess.run(['grim', path], env=self.env, capture_output=True, text=True, timeout=20)
+        if r.returncode != 0:
+            return None, 'grim failed: ' + r.stderr.strip()[:200]
+        try:
+            from PIL import Image
+            img = Image.open(path).convert('RGB')
+            colours = img.getcolors(maxcolors=4)
+            if colours is not None and len(colours) <= 1:
+                return path, 'single colour'
+        except Exception as e:
+            return path, f'could not inspect: {e}'
+        return path, None
+
+    # --- ATL ---
+    def cli(self, args, timeout=120):
+        r = subprocess.run([ATL] + args, env=self.env, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, r.stdout, r.stderr
+
+    def launch(self, name, apk, activity, seconds, until=None, extra_env=None):
+        """Start an app, wait, screenshot, stop it. Returns a dict of what was seen."""
+        log_path = f'{self.out}/logs/{name}.log'
+        env = dict(self.env, **(extra_env or {}))
+        args = [ATL, apk]
+        if activity:
+            args += ['-l', activity]
+        with open(log_path, 'w') as log:
+            p = subprocess.Popen(args, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            deadline = time.time() + seconds
+            reached = False
+            while time.time() < deadline and p.poll() is None:
+                if until:
+                    with open(log_path, errors='replace') as f:
+                        if until in f.read():
+                            reached = True
+                            time.sleep(1.5)  # let the window repaint the last lines
+                            break
+                time.sleep(0.5)
+            alive = p.poll() is None
+            wins = [w for w in self.windows() if w.get('pid') == p.pid]
+            screen, problem = (self.screenshot(name) if alive else (None, 'process exited'))
+            if alive:
+                os.killpg(p.pid, signal.SIGTERM)
+                try:
+                    p.wait(10)
+                except subprocess.TimeoutExpired:
+                    os.killpg(p.pid, signal.SIGKILL)
+                    p.wait()
+        with open(log_path, errors='replace') as f:
+            text = f.read()
+        return {'alive': alive, 'code': p.returncode, 'windows': len(wins), 'screen': screen,
+                'problem': problem, 'reached': reached, 'log': text}
+
+    @staticmethod
+    def tail(text, n=3):
+        lines = [l for l in text.strip().splitlines() if l.strip()]
+        return ' | '.join(lines[-n:])[:300]
+
+    # --- tests ---
+    def t1_install(self, fixtures):
+        probe = f'{self.fixtures_dir}/atl-probe.apk'
+        peer = next(f for f in fixtures if f['file'] == 'AdaptiveIconDemo.apk')
+        self.peer = peer['package']
+        installed = f'{self.data}/_installed_apks_'
+        for label, apk, pkg in (('probe', probe, PROBE_PKG), ('peer', f"{self.fixtures_dir}/{peer['file']}", self.peer)):
+            code, out, err = self.cli(['--install-internal', apk])
+            ok = code == 0 and os.path.isfile(f'{installed}/{pkg}.apk')
+            self.row(f't1.install_{label}', 'pass' if ok else 'fail',
+                     f'{pkg}.apk present' if ok else f'exit {code}: {self.tail(out + err)}')
+            data_ok = os.path.isdir(f'{self.data}/{pkg}_')
+            self.row(f't1.data_dir_{label}', 'pass' if data_ok else 'fail',
+                     f'{pkg}_/ present' if data_ok else f'no {pkg}_/ ; have: {sorted(os.listdir(self.data)) if os.path.isdir(self.data) else []}')
+        code, out, err = self.cli(['--list'])
+        try:
+            listed = {p['packageName']: p for p in json.loads(out)}
+            ok = code == 0 and PROBE_PKG in listed and self.peer in listed
+            self.row('t1.list', 'pass' if ok else 'fail',
+                     ', '.join(f"{k} ({v.get('label')}, {v.get('versionCode')})" for k, v in listed.items()))
+        except Exception as e:
+            self.row('t1.list', 'fail', f'exit {code}, not JSON: {e}: {self.tail(out + err)}')
+
+    def seed_grants(self):
+        # Format: doc/PackageState.md. RECORD_AUDIO allowed, CAMERA denied twice (no prompt).
+        reg = f'{self.data}/_registry_'
+        os.makedirs(reg, exist_ok=True)
+        with open(f'{reg}/{PROBE_PKG}.grants.json', 'w') as f:
+            json.dump({'version': 1, 'grants': {
+                'android.permission.RECORD_AUDIO': {'state': 'granted'},
+                'android.permission.CAMERA': {'state': 'denied', 'denials': 2},
+            }}, f)
+
+    def t2_probe(self):
+        apk = f'{self.data}/_installed_apks_/{PROBE_PKG}.apk'
+        if not os.path.isfile(apk):
+            apk = f'{self.fixtures_dir}/atl-probe.apk'
+        self.seed_grants()
+        results = {}
+        for n in (1, 2):
+            seen = self.launch(f'probe-run{n}', apk, PROBE_ACTIVITY, 120, until='ATLPROBE DONE')
+            lines = {}
+            for line in seen['log'].splitlines():
+                parts = line.split(' ', 3)
+                if len(parts) >= 3 and parts[0] == 'ATLPROBE' and parts[1] != 'DONE':
+                    lines[parts[1]] = (parts[2], parts[3] if len(parts) > 3 else '')
+            results[n] = (seen, lines)
+        seen1, run1 = results[1]
+        seen2, run2 = results[2]
+        self.row('t2.probe_finished', 'pass' if seen1['reached'] else 'fail',
+                 'all checks ran' if seen1['reached'] else f"no DONE line; alive={seen1['alive']} exit={seen1['code']}: {self.tail(seen1['log'])}",
+                 seen1['screen'])
+        persist = {'prefs_persist', 'files_persist'}
+        for cid in sorted(set(run1) | set(run2)):
+            if cid == 'done':
+                continue
+            status, detail = (run2 if cid in persist else run1).get(cid, ('FAIL', 'missing from this run'))
+            self.row(f'probe.{cid}', status.lower(), detail)
+        answer = run1.get('permission_callback', ('', ''))[1]
+        honoured = 'RECORD_AUDIO=granted' in answer and 'CAMERA=denied' in answer
+        self.row('t2.grants_honoured', 'pass' if honoured else 'fail',
+                 answer or 'no permission answer')
+
+    def t1_uninstall(self):
+        installed = f'{self.data}/_installed_apks_/{PROBE_PKG}.apk'
+        data = f'{self.data}/{PROBE_PKG}_'
+        code, out, err = self.cli(['--uninstall', PROBE_PKG, '--keep-data'])
+        ok = code == 0 and not os.path.exists(installed) and os.path.isdir(data) and not os.path.exists(f'{data}/lib')
+        self.row('t1.uninstall_keep_data', 'pass' if ok else 'fail',
+                 'APK gone, data kept' if ok else f'exit {code} apk={os.path.exists(installed)} data={os.path.isdir(data)}: {self.tail(out + err)}')
+        self.cli(['--install-internal', f'{self.fixtures_dir}/atl-probe.apk'])
+        code, out, err = self.cli(['--uninstall', PROBE_PKG])
+        ok = code == 0 and not os.path.exists(installed) and not os.path.exists(data)
+        self.row('t1.uninstall', 'pass' if ok else 'fail',
+                 'APK and data gone' if ok else f'exit {code} apk={os.path.exists(installed)} data={os.path.exists(data)}: {self.tail(out + err)}')
+        code, out, err = self.cli(['--list'])
+        try:
+            gone = PROBE_PKG not in [p['packageName'] for p in json.loads(out)]
+        except Exception:
+            gone = False
+        self.row('t1.list_after_uninstall', 'pass' if gone else 'fail', 'probe no longer listed' if gone else self.tail(out + err))
+
+    def t3_apps(self, fixtures):
+        for fx in fixtures:
+            if fx['file'] == 'atl-probe.apk':
+                continue
+            rid = 'app.' + fx['file'][:-4]
+            if fx['abis'] and HOST_ABI not in fx['abis']:
+                self.row(rid, 'no-native-code', f"ships {', '.join(fx['abis'])}, not {HOST_ABI}")
+                continue
+            if not fx['activity']:
+                self.row(rid, 'no-launcher', 'no launchable activity in the manifest')
+                continue
+            seen = self.launch(rid[4:], f"{self.fixtures_dir}/{fx['file']}", fx['activity'].replace('.', '/'), 25,
+                               extra_env=fx.get('env'))
+            if not seen['alive']:
+                self.row(rid, 'crashed', f"exit {seen['code']}: {self.tail(seen['log'])}")
+            elif not seen['windows']:
+                self.row(rid, 'no-window', self.tail(seen['log']), seen['screen'])
+            elif seen['problem']:
+                self.row(rid, 'blank', seen['problem'], seen['screen'])
+            else:
+                self.row(rid, 'pass', f"{fx['label']}: window shown, running after 25 s", seen['screen'])
+
+    # --- report ---
+    def finish(self):
+        expected = {}
+        if os.path.isfile(self.expected_path):
+            expected = json.load(open(self.expected_path)).get('results', {})
+        worse, better, new = [], [], []
+        for r in self.rows:
+            exp = expected.get(r['id'])
+            if exp is None:
+                new.append(r['id'])
+            elif exp == 'pass' and r['status'] != 'pass':
+                worse.append(r['id'])
+            elif exp != 'pass' and r['status'] == 'pass':
+                better.append(r['id'])
+        for rid in expected:
+            if expected[rid] == 'pass' and rid not in {r['id'] for r in self.rows}:
+                worse.append(rid + ' (missing)')
+        current = {r['id']: r['status'] for r in self.rows}
+        json.dump({'target': self.target, 'rows': self.rows, 'worse': worse, 'better': better, 'new': new},
+                  open(f'{self.out}/results.json', 'w'), indent=1)
+        json.dump({'target': self.target, 'results': current},
+                  open(f'{self.out}/expected-{self.target}.proposed.json', 'w'), indent=1, sort_keys=True)
+        passed = sum(1 for r in self.rows if r['status'] == 'pass')
+        lines = [f'## ATL headless check: {self.target}', '',
+                 f'{passed} of {len(self.rows)} passed. Worse than expected: {len(worse)}. Better: {len(better)}. New: {len(new)}.', '']
+        if worse:
+            lines += ['**Worse than expected:** ' + ', '.join(worse), '']
+        if better:
+            lines += ['**Better than expected:** ' + ', '.join(better), '']
+        lines += ['| Check | Result | Detail |', '|---|---|---|']
+        for r in self.rows:
+            detail = r['detail'].replace('|', '/')[:160]
+            lines.append(f"| {r['id']} | {r['status']} | {detail} |")
+        text = '\n'.join(lines) + '\n'
+        open(f'{self.out}/summary.md', 'w').write(text)
+        if os.environ.get('GITHUB_STEP_SUMMARY'):
+            open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write(text)
+        print(text)
+        return 1 if worse else 0
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--fixtures', required=True)
+    ap.add_argument('--out', required=True)
+    ap.add_argument('--target', required=True)
+    ap.add_argument('--expected', required=True)
+    a = ap.parse_args()
+    run = Run(a.out, a.fixtures, a.target, a.expected)
+    fixtures = json.load(open(f'{a.fixtures}/fixtures.json'))
+    run.start_sway()
+    try:
+        for step in (lambda: run.t1_install(fixtures), run.t2_probe, run.t1_uninstall, lambda: run.t3_apps(fixtures)):
+            try:
+                step()
+            except Exception as e:
+                run.row('harness_error', 'fail', f'{type(e).__name__}: {e}')
+    finally:
+        run.sway.terminate()
+    sys.exit(run.finish())
+
+
+if __name__ == '__main__':
+    main()

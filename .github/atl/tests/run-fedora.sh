@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Disposable fedora:45 CI container only: install the RPM this run built and run
+# the headless compatibility check against it.
+set -euo pipefail
+test -f /.dockerenv
+rpm_dir=${1:?directory with the built RPM}
+fixtures=${2:?directory with fixtures.json}
+out=${3:?output directory}
+here=$(cd "$(dirname "$0")" && pwd)
+dnf -y install --setopt=install_weak_deps=False \
+  "$rpm_dir"/onii-atl-*.x86_64.rpm \
+  sway grim python3 python3-pillow dbus-daemon dbus-tools procps-ng \
+  mesa-dri-drivers mesa-libEGL mesa-libGL mesa-vulkan-drivers \
+  google-noto-sans-fonts adwaita-icon-theme
+rpm -q onii-atl
+mkdir -p "$out"
+rpm -q onii-atl > "$out/package.txt"
+cd /tmp
+dbus-run-session -- python3 -I "$here/compat/atl_compat.py" \
+  --fixtures "$fixtures" --out "$out" --target fedora45-x86_64 \
+  --expected "$here/compat/expected-fedora45-x86_64.json"
