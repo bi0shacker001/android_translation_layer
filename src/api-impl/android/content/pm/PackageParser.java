@@ -640,6 +640,8 @@ public class PackageParser {
 				// files.
 				JarEntry jarEntry = jarFile.getJarEntry(ANDROID_MANIFEST_FILENAME);
 				certs = loadCertificates(jarFile, jarEntry, readBuffer);
+				if (certs == null) // signed with APK Signature Scheme v2 or v3 only, no JAR signature
+					certs = ApkSignatureSchemeReader.certificates(mArchiveSourcePath);
 				if (certs == null) {
 					Slog.e(TAG, "Package " + pkg.packageName + " has no certificates at entry " + jarEntry.getName() + "; ignoring!");
 					jarFile.close();
@@ -706,6 +708,8 @@ public class PackageParser {
 				}
 			}
 			jarFile.close();
+			if (certs == null)
+				certs = ApkSignatureSchemeReader.certificates(mArchiveSourcePath);
 
 			synchronized (mSync) {
 				mReadBuffer = readBufferRef;

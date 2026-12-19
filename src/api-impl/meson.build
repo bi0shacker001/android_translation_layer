@@ -138,6 +138,7 @@ srcs = [
 	'android/content/SharedPreferences.java',
 	'android/content/UriMatcher.java',
 	'android/content/pm/ActivityInfo.java',
+	'android/content/pm/ApkSignatureSchemeReader.java',
 	'android/content/pm/ApplicationInfo.java',
 	'android/content/pm/ComponentInfo.java',
 	'android/content/pm/ConfigurationInfo.java',
