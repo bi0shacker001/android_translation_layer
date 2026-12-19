@@ -14,7 +14,7 @@ while read -r digest file; do
   for attempt in 1 2 3 4 5 6; do
     for mirror in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2; do
       if curl -fsSL --retry 2 --retry-delay 5 "$mirror/$file" -o "$target" &&
-         printf '%s  %s\n' "$digest" "$target" | sha256sum -c --status; then
+         printf '%s  %s\n' "$digest" "$target" | sha256sum -c >/dev/null 2>&1; then
         ok=1
         break 2
       fi
