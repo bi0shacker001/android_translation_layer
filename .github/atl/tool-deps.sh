@@ -9,10 +9,11 @@ while read -r digest file; do
   [[ -n "$digest" && "$digest" != \#* ]] || continue
   [[ "$digest" =~ ^[0-9a-f]{64}$ && "$file" =~ ^[[:alnum:]_./-]+\.jar$ ]]
   target="$atl_tool_deps_work/build-jars/$(basename "$file")"
-  # Maven Central rate-limits CI runners (HTTP 429), so back off and alternate mirrors.
+  # Maven Central rate-limits CI runners (HTTP 429), so try Google's official mirror of it
+  # first, then Central itself, backing off between rounds. The checksums pin the content.
   ok=
   for attempt in 1 2 3 4 5 6; do
-    for mirror in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2; do
+    for mirror in https://maven-central.storage-download.googleapis.com/maven2 https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2; do
       if curl -fsSL --retry 2 --retry-delay 5 "$mirror/$file" -o "$target" &&
          printf '%s  %s\n' "$digest" "$target" | sha256sum -c >/dev/null 2>&1; then
         ok=1
