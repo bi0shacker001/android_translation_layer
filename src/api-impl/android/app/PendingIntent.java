@@ -23,6 +23,24 @@ public class PendingIntent implements Parcelable {
 		return new PendingIntent(requestCode, intent, 2);
 	}
 
+	/** Android's identity rule: same kind, request code and intent (extras ignored). Needed to cancel alarms. */
+	@Override
+	public boolean equals(Object other) {
+		if (this == other)
+			return true;
+		if (!(other instanceof PendingIntent))
+			return false;
+		PendingIntent o = (PendingIntent)other;
+		if (type != o.type || requestCode != o.requestCode)
+			return false;
+		return intent == null ? o.intent == null : (o.intent != null && intent.filterEquals(o.intent));
+	}
+
+	@Override
+	public int hashCode() {
+		return 31 * (31 * type + requestCode) + (intent == null ? 0 : intent.filterHashCode());
+	}
+
 	public IntentSender getIntentSender() {
 		return null;
 	}
