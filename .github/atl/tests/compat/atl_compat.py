@@ -161,7 +161,8 @@ class Run:
         peer = next(f for f in fixtures if f['file'] == 'AdaptiveIconDemo.apk')
         self.peer = peer['package']
         installed = f'{self.data}/_installed_apks_'
-        for label, apk, pkg in (('probe', probe, PROBE_PKG), ('peer', f"{self.fixtures_dir}/{peer['file']}", self.peer)):
+        for label, apk, pkg in (('probe', probe, PROBE_PKG), ('peer', f"{self.fixtures_dir}/{peer['file']}", self.peer),
+                                ('v2_peer', f'{self.fixtures_dir}/atl-probe-peer.apk', PROBE_PKG + '.peer')):
             code, out, err = self.cli(['--install-internal', apk])
             ok = code == 0 and os.path.isfile(f'{installed}/{pkg}.apk')
             self.row(f't1.install_{label}', 'pass' if ok else 'fail',
@@ -279,7 +280,7 @@ class Run:
 
     def t3_apps(self, fixtures):
         for fx in fixtures:
-            if fx['file'] == 'atl-probe.apk':
+            if fx['file'].startswith('atl-probe'):
                 continue
             rid = 'app.' + fx['file'][:-4]
             if fx['abis'] and HOST_ABI not in fx['abis']:

@@ -35,6 +35,17 @@ keytool -genkeypair -keystore "$work/probe.jks" -storepass atlprobe -keypass atl
   --v1-signing-enabled true --v2-signing-enabled true --min-sdk-version 23 \
   --out "$out/atl-probe.apk" "$work/aligned.apk"
 "$bt/apksigner" verify --verbose "$out/atl-probe.apk" | head -5
+# Same code and key under another package name, signed with v2 only (no JAR
+# signature), so the probe can check that ATL reads v2 signers.
+"$bt/aapt2" link -I "$platform" --manifest "$probe/AndroidManifest.xml" \
+  --rename-manifest-package org.oniirainbow.atlprobe.peer -o "$work/peer-base.apk"
+cp "$work/peer-base.apk" "$work/peer-unsigned.apk"
+(cd "$work/dex" && zip -q -j "$work/peer-unsigned.apk" classes.dex)
+"$bt/zipalign" -p -f 4 "$work/peer-unsigned.apk" "$work/peer-aligned.apk"
+"$bt/apksigner" sign --ks "$work/probe.jks" --ks-pass pass:atlprobe --key-pass pass:atlprobe \
+  --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false --min-sdk-version 23 \
+  --out "$out/atl-probe-peer.apk" "$work/peer-aligned.apk"
+"$bt/apksigner" verify --verbose "$out/atl-probe-peer.apk" | head -5
 
 # --- upstream test apps, pinned ---
 commit=$(sed -n 's/^commit //p' "$here/compat/fixtures.txt")
@@ -49,8 +60,8 @@ for line in open(spec):
     parts = line.split()
     name, digest, env = parts[0], parts[1], parts[2:]
     path = f"{out}/{name}"
-    if name == 'atl-probe.apk':
-        pass
+    if digest == '-':
+        pass  # built above
     else:
         url = f"https://gitlab.com/android_translation_layer/atl_test_apks/-/raw/{commit}/{name}"
         for attempt in range(3):

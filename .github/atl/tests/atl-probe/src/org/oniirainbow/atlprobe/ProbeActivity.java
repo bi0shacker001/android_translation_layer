@@ -242,6 +242,16 @@ public class ProbeActivity extends Activity {
 			}
 		});
 
+		check("check_signatures_v2", new Check() {
+			public String run() {
+				if (getPackageName().endsWith(".peer"))
+					return "SKIP:this is the peer copy";
+				// The harness installs a copy of this app signed with the same key, v2 only.
+				int r = pm.checkSignatures(getPackageName(), "org.oniirainbow.atlprobe.peer");
+				return r == PackageManager.SIGNATURE_MATCH ? "v2-only copy has the same signer" : "FAIL:result " + r;
+			}
+		});
+
 		check("permission_internet", new Check() {
 			public String run() {
 				int r = checkSelfPermission(Manifest.permission.INTERNET);

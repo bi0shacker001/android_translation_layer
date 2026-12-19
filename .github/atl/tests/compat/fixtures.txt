@@ -4,7 +4,8 @@
 # README), pinned to one commit and checked by SHA-256.
 # Format: file sha256 [ENV=VALUE ...]   (atl-probe.apk is built in CI, digest "-")
 commit 061e32a3172c8167b1746768d098f0e62d8f564b
-atl-probe.apk - 
+atl-probe.apk -
+atl-probe-peer.apk -
 AdaptiveIconDemo.apk bf6726c3e56005a94d076810245519b63059bbdac09c93bf2f465669a3ad1423
 com.ashwin.example.accelerometerdemo.apk eb1dcb49abe2d84b06a93366386e88ca2056fb43d7e68c3f75441b024a909a02
 com.leocardz.multitouch.test_19.apk a59c17cf206278b3e4487ce14beacfbf257a34eff8b8e1ae159e36e8a8ab89db
