@@ -292,8 +292,12 @@ class Run:
             seen = self.launch(rid[4:], f"{self.fixtures_dir}/{fx['file']}", fx['activity'].replace('.', '/'), 25,
                                extra_env=fx.get('env'))
             if not seen['alive'] or not seen['windows'] or seen['problem']:
-                print(f'::group::{rid} log tail', flush=True)
-                print('\n'.join(seen['log'].strip().splitlines()[-40:]), flush=True)
+                lines = seen['log'].strip().splitlines()
+                key = [l for l in lines if re.search(r'Exception|Caused by|FATAL|Fatal signal|Abort message|abort|not implemented|UnsatisfiedLink|NoSuchMethod|NoClassDef|\tat ', l)]
+                print(f'::group::{rid} first errors, then log tail', flush=True)
+                print('\n'.join(key[:60]), flush=True)
+                print('----', flush=True)
+                print('\n'.join(lines[-25:]), flush=True)
                 print('::endgroup::', flush=True)
             if not seen['alive']:
                 self.row(rid, 'crashed', f"exit {seen['code']}: {self.tail(seen['log'])}")
