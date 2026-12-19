@@ -9,7 +9,7 @@
   "app.gles3jni": "pass",
   "app.glmark2": "pass",
   "app.org.happysanta.gd_29": "pass",
-  "app.sample_sdl2_app": "crashed",
+  "app.sample_sdl2_app": "pass",
   "app.sample_unity_app": "no-native-code",
   "app.views_widgets_samples_flower_finder": "no-window",
   "probe.abis": "pass",
