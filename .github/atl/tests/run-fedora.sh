@@ -10,7 +10,7 @@ out=${3:?output directory}
 here=$(cd "$(dirname "$0")" && pwd)
 dnf -y install --setopt=install_weak_deps=False \
   "$rpm_dir"/onii-atl-*.x86_64.rpm \
-  sway grim python3 python3-pillow dbus-daemon dbus-tools procps-ng \
+  sway grim python3 python3-pillow dbus-daemon dbus-tools procps-ng binutils \
   mesa-dri-drivers mesa-libEGL mesa-libGL mesa-vulkan-drivers \
   google-noto-sans-fonts adwaita-icon-theme
 rpm -q onii-atl

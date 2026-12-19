@@ -12,7 +12,7 @@ arch=$(uname -m)
 cp "$repo/$arch"/*.rsa.pub /etc/apk/keys/
 echo "$repo" >> /etc/apk/repositories
 apk update
-apk add --no-cache onii-atl sway grim python3 py3-pillow dbus procps \
+apk add --no-cache onii-atl sway grim python3 py3-pillow dbus procps binutils \
   mesa-dri-gallium mesa-egl mesa-gl font-noto adwaita-icon-theme
 apk info -v onii-atl
 # Fedora gives sway a file capability (CAP_SYS_NICE) that a container cannot
