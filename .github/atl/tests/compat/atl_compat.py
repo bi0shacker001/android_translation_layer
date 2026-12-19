@@ -223,6 +223,41 @@ class Run:
         self.row('t2.grants_honoured', 'pass' if honoured else 'fail',
                  answer or 'no permission answer')
 
+    def t2_permission_prompt(self):
+        """With no saved answers the probe's request must show the prompt (U1 in #1007)."""
+        reg = f'{self.data}/_registry_/{PROBE_PKG}.grants.json'
+        if os.path.exists(reg):
+            os.remove(reg)
+        apk = f'{self.data}/_installed_apks_/{PROBE_PKG}.apk'
+        log_path = f'{self.out}/logs/permission-prompt.log'
+        with open(log_path, 'w') as log:
+            p = subprocess.Popen([ATL, apk, '-l', PROBE_ACTIVITY], env=self.env, stdout=log,
+                                 stderr=subprocess.STDOUT, start_new_session=True)
+            asked = False
+            deadline = time.time() + 60
+            while time.time() < deadline and p.poll() is None:
+                with open(log_path, errors='replace') as f:
+                    if 'asking: ' in f.read():
+                        asked = True
+                        break
+                time.sleep(0.5)
+            time.sleep(3)
+            wins = [w for w in self.windows() if w.get('pid') == p.pid]
+            screen, problem = self.screenshot('permission-prompt') if p.poll() is None else (None, 'process exited')
+            if p.poll() is None:
+                os.killpg(p.pid, signal.SIGTERM)
+                try:
+                    p.wait(10)
+                except subprocess.TimeoutExpired:
+                    os.killpg(p.pid, signal.SIGKILL)
+        with open(log_path, errors='replace') as f:
+            text = f.read()
+        titles = [w.get('name') or '' for w in wins]
+        ok = asked and len(wins) >= 2 and not problem
+        self.row('t2.permission_prompt', 'pass' if ok else 'fail',
+                 f"prompt shown; windows: {titles}" if ok else f"asked={asked} windows={titles} problem={problem}: {self.tail(text)}",
+                 screen)
+
     def t1_uninstall(self):
         installed = f'{self.data}/_installed_apks_/{PROBE_PKG}.apk'
         data = f'{self.data}/{PROBE_PKG}_'
@@ -320,7 +355,7 @@ def main():
     fixtures = json.load(open(f'{a.fixtures}/fixtures.json'))
     run.start_sway()
     try:
-        for step in (lambda: run.t1_install(fixtures), run.t2_probe, run.t1_uninstall, lambda: run.t3_apps(fixtures)):
+        for step in (lambda: run.t1_install(fixtures), run.t2_probe, run.t2_permission_prompt, run.t1_uninstall, lambda: run.t3_apps(fixtures)):
             try:
                 step()
             except Exception as e:
