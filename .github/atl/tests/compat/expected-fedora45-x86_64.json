@@ -1,5 +1,5 @@
 {
- "note": "From ci/next runs 50505060008, 50507682418 and develop run 50515182528. pass = must keep passing; anything else is reported, not gated.",
+ "note": "From ci/next runs 50505060008, 50507682418 and develop run 50515182528. pass = must keep passing; anything else is reported, not gated. Updated from develop run 50539514964 (G9, G10).",
  "results": {
   "app.AdaptiveIconDemo": "pass",
   "app.com.ashwin.example.accelerometerdemo": "pass",
@@ -11,7 +11,7 @@
   "app.org.happysanta.gd_29": "pass",
   "app.sample_sdl2_app": "pass",
   "app.sample_unity_app": "flaky",
-  "app.views_widgets_samples_flower_finder": "no-window",
+  "app.views_widgets_samples_flower_finder": "pass",
   "probe.abis": "pass",
   "probe.activity_for_result": "pass",
   "probe.alarm_cancel": "pass",
@@ -38,6 +38,7 @@
   "probe.permission_state_after": "pass",
   "probe.prefs_persist": "pass",
   "probe.provider_query": "pass",
+  "probe.resource_newer_version_only": "pass",
   "probe.service_bind": "pass",
   "probe.service_start": "pass",
   "probe.sqlite": "pass",
