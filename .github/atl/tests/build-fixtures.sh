@@ -11,7 +11,8 @@ mkdir -p "$out"
 work=$(mktemp -d)
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK not found on the runner}}
 bt=$(ls -d "$sdk"/build-tools/* | sort -V | tail -1)
-platform=$(ls -d "$sdk"/platforms/android-* | sort -V | tail -1)/android.jar
+# Newest stable platform (android-NN), not a preview such as android-37.2-beta3.
+platform=$(ls -d "$sdk"/platforms/android-* | grep -E '/android-[0-9]+$' | sort -V | tail -1)/android.jar
 test -f "$platform"
 echo "build-tools: $bt"; echo "platform: $platform"
 

@@ -234,6 +234,14 @@ public class ProbeActivity extends Activity {
 			}
 		});
 
+		check("check_signatures_peer", new Check() {
+			public String run() {
+				// The harness installs upstream's AdaptiveIconDemo, signed by someone else.
+				int r = pm.checkSignatures(getPackageName(), "com.example.adaptiveicondemo");
+				return r == PackageManager.SIGNATURE_NO_MATCH ? "different signers told apart" : "FAIL:result " + r;
+			}
+		});
+
 		check("permission_internet", new Check() {
 			public String run() {
 				int r = checkSelfPermission(Manifest.permission.INTERNET);

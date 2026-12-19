@@ -26,6 +26,8 @@ chown -R builder:builder /home/builder
 su builder -c "abuild-keygen -a -n -q"
 cp /home/builder/.abuild/*.rsa.pub /etc/apk/keys/
 echo "$repo/work" >> /etc/apk/repositories
+mkdir -p "$repo/work/$arch"
+apk update -q || true   # abuild installs build deps from the cached index
 
 build_one() {
   local dir=$1
@@ -36,7 +38,7 @@ build_one() {
 }
 
 # wolfssl-jni comes from Alpine's own community repository.
-apk add --no-cache wolfssl-jni-dev
+apk add wolfssl-jni-dev
 case "$arch" in aarch64) build_one vixl ;; esac
 build_one bionic_translation
 build_one art_standalone
