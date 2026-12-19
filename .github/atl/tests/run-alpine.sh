@@ -15,6 +15,9 @@ apk update
 apk add --no-cache onii-atl sway grim python3 py3-pillow dbus procps \
   mesa-dri-gallium mesa-egl mesa-gl font-noto adwaita-icon-theme
 apk info -v onii-atl
+# Fedora gives sway a file capability (CAP_SYS_NICE) that a container cannot
+# honour, so exec fails; a plain copy runs without it.
+install -m 0755 "$(command -v sway)" /usr/local/bin/sway
 mkdir -p "$out"
 apk info -v onii-atl > "$out/package.txt"
 cd /tmp
