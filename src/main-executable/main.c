@@ -18,6 +18,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/syscall.h>
 #include <libgen.h>
 #include <locale.h>
 #include <stdio.h>
@@ -336,6 +337,21 @@ static gboolean install_dbus_service_file(const char *package_name, const char *
 	return TRUE;
 }
 
+#ifndef RENAME_NOREPLACE
+#define RENAME_NOREPLACE (1 << 0)
+#endif
+
+// musl has no renameat2() wrapper, so call the system call directly.
+static int rename_noreplace(const char *from, const char *to)
+{
+#ifdef SYS_renameat2
+	return syscall(SYS_renameat2, AT_FDCWD, from, AT_FDCWD, to, RENAME_NOREPLACE);
+#else
+	errno = ENOSYS;
+	return -1;
+#endif
+}
+
 static void migrate_app_data(const char *legacy, const char *dest)
 {
 	if (!strcmp(legacy, dest))
@@ -354,7 +370,7 @@ static void migrate_app_data(const char *legacy, const char *dest)
 	}
 
 	// Never replace an existing directory, even if it is empty.
-	if (renameat2(AT_FDCWD, legacy, AT_FDCWD, dest, RENAME_NOREPLACE) == 0)
+	if (rename_noreplace(legacy, dest) == 0)
 		return;
 	if (errno == EEXIST && lstat(dest, &st) == 0) {
 		if (S_ISDIR(st.st_mode))
