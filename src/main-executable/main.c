@@ -365,7 +365,7 @@ static void migrate_app_data(const char *legacy, const char *dest)
 	exit(1);
 }
 
-static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *hint, struct jni_callback_data *d)
+static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gchar *hint, struct jni_callback_data *d)
 {
 	if (window) { // this is not the first launch, but a DBus request to open an URI in the running app
 		fprintf(stderr, "opening uri over DBus %p\n", files[0]);
@@ -910,7 +910,7 @@ int main(int argc, char **argv)
 	g_application_set_option_context_summary(G_APPLICATION(app), "a translation layer for running android applications natively on Linux");
 
 	g_signal_connect(app, "activate", G_CALLBACK(activate), callback_data);
-	g_signal_connect(app, "open", G_CALLBACK(open), callback_data);
+	g_signal_connect(app, "open", G_CALLBACK(open_files), callback_data);
 	g_action_map_add_action_entries(G_ACTION_MAP(app), action_entries, action_entries_count, NULL);
 	status = g_application_run(G_APPLICATION(app), argc, argv);
 	remove_ongoing_notifications();
