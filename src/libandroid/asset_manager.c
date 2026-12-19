@@ -23,7 +23,22 @@ struct AAssetDir {
 
 int AAsset_openFileDescriptor(struct Asset *asset, off_t *out_start, off_t *out_length)
 {
+	if (!asset || !out_start || !out_length)
+		return -1;
 	return Asset_openFileDescriptor(asset, out_start, out_length);
+}
+
+int AAsset_openFileDescriptor64(struct Asset *asset, off64_t *out_start, off64_t *out_length)
+{
+	if (!asset || !out_start || !out_length)
+		return -1;
+	off_t start, length;
+	int fd = Asset_openFileDescriptor(asset, &start, &length);
+	if (fd >= 0) {
+		*out_start = start;
+		*out_length = length;
+	}
+	return fd;
 }
 
 struct Asset *AAssetManager_open(struct AssetManager *asset_manager, const char *file_name, int mode)
