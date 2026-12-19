@@ -18,7 +18,9 @@ echo "build-tools: $bt"; echo "platform: $platform"
 
 # --- atl-probe ---
 probe="$here/atl-probe"
-"$bt/aapt2" link -I "$platform" --manifest "$probe/AndroidManifest.xml" -o "$work/base.apk"
+"$bt/aapt2" compile --dir "$probe/res" -o "$work/res.zip"
+"$bt/aapt2" link -I "$platform" --manifest "$probe/AndroidManifest.xml" -R "$work/res.zip" \
+  -o "$work/base.apk"
 mkdir -p "$work/classes" "$work/dex"
 find "$probe/src" -name '*.java' > "$work/sources.txt"
 javac -source 8 -target 8 -bootclasspath "$platform" -Xlint:-options -encoding UTF-8 \
@@ -37,7 +39,7 @@ keytool -genkeypair -keystore "$work/probe.jks" -storepass atlprobe -keypass atl
 "$bt/apksigner" verify --verbose "$out/atl-probe.apk" | head -5
 # Same code and key under another package name, signed with v2 only (no JAR
 # signature), so the probe can check that ATL reads v2 signers.
-"$bt/aapt2" link -I "$platform" --manifest "$probe/AndroidManifest.xml" \
+"$bt/aapt2" link -I "$platform" --manifest "$probe/AndroidManifest.xml" -R "$work/res.zip" \
   --rename-manifest-package org.oniirainbow.atlprobe.peer -o "$work/peer-base.apk"
 cp "$work/peer-base.apk" "$work/peer-unsigned.apk"
 (cd "$work/dex" && zip -q -j "$work/peer-unsigned.apk" classes.dex)
