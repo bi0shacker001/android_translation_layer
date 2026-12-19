@@ -1,7 +1,7 @@
 name: ATL native Fedora 45 build
 on:
   push:
-    branches: [develop, unstable]
+    branches: [develop, unstable, "ci/**"]
   workflow_dispatch:
 permissions:
   contents: read
