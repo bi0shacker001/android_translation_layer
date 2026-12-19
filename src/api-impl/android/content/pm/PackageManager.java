@@ -2034,7 +2034,37 @@ public class PackageManager {
 	 * @see #SIGNATURE_UNKNOWN_PACKAGE
 	 */
 	public int checkSignatures(String pkg1, String pkg2) {
-		return -1;
+		Signature[] a = signaturesOf(pkg1);
+		Signature[] b = signaturesOf(pkg2);
+		if (a == null || b == null)
+			return SIGNATURE_UNKNOWN_PACKAGE;
+		if (a.length == 0 && b.length == 0)
+			return SIGNATURE_NEITHER_SIGNED;
+		if (a.length == 0)
+			return SIGNATURE_FIRST_NOT_SIGNED;
+		if (b.length == 0)
+			return SIGNATURE_SECOND_NOT_SIGNED;
+		return new HashSet<Signature>(Arrays.asList(a)).equals(new HashSet<Signature>(Arrays.asList(b)))
+		    ? SIGNATURE_MATCH : SIGNATURE_NO_MATCH;
+	}
+
+	/** Signers of a running or installed package; null when there is no such package. */
+	private Signature[] signaturesOf(String packageName) {
+		if (packageName == null)
+			return null;
+		try {
+			PackageInfo info = getPackageInfo(packageName, GET_SIGNATURES);
+			return info.signatures != null ? info.signatures : new Signature[0];
+		} catch (NameNotFoundException e) {
+			// not loaded; look for it among the installed APKs
+		}
+		File apk = new File(android.atl.ATLPaths.installed_apks_dir, packageName + ".apk");
+		if (!apk.isFile())
+			return null;
+		PackageInfo info = getPackageArchiveInfo(apk.getPath(), GET_SIGNATURES);
+		if (info == null || !packageName.equals(info.packageName))
+			return null;
+		return info.signatures != null ? info.signatures : new Signature[0];
 	}
 
 	/**
