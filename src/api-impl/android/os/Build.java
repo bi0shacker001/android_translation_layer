@@ -152,14 +152,15 @@ public class Build {
 			String RESOURCES_SDK_INT_str = System.getProperty("Build.VERSION.RESOURCES_SDK_INT");
 
 			SDK_INT = SDK_INT_tmp;
-			RESOURCES_SDK_INT = (RESOURCES_SDK_INT_str != null) ? Math.max(Integer.parseInt(RESOURCES_SDK_INT_str), 1) : SDK_INT_tmp;
+			int RESOURCES_SDK_INT_tmp = (RESOURCES_SDK_INT_str != null) ? Math.max(Integer.parseInt(RESOURCES_SDK_INT_str), 1) : SDK_INT_tmp;
+			RESOURCES_SDK_INT = RESOURCES_SDK_INT_tmp;
 
 			/* A resource that has no value for RESOURCES_SDK_INT is looked up once more as a
 			 * device at this version would see it, by default the app's targetSdkVersion.
 			 * Matching is unchanged for every resource that is found the first time. 0 = off. */
 			String RESOURCES_FALLBACK_SDK_INT_str = System.getProperty("Build.VERSION.RESOURCES_FALLBACK_SDK_INT");
 			int fallback = (RESOURCES_FALLBACK_SDK_INT_str != null) ? Integer.parseInt(RESOURCES_FALLBACK_SDK_INT_str) : targetSdk;
-			RESOURCES_FALLBACK_SDK_INT = (fallback > RESOURCES_SDK_INT) ? fallback : 0;
+			RESOURCES_FALLBACK_SDK_INT = (fallback > RESOURCES_SDK_INT_tmp) ? fallback : 0;
 		}
 
 		/**
