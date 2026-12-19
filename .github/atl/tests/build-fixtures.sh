@@ -43,9 +43,10 @@ cp "$work/peer-base.apk" "$work/peer-unsigned.apk"
 (cd "$work/dex" && zip -q -j "$work/peer-unsigned.apk" classes.dex)
 "$bt/zipalign" -p -f 4 "$work/peer-unsigned.apk" "$work/peer-aligned.apk"
 "$bt/apksigner" sign --ks "$work/probe.jks" --ks-pass pass:atlprobe --key-pass pass:atlprobe \
-  --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false --min-sdk-version 23 \
+  --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false --min-sdk-version 24 \
   --out "$out/atl-probe-peer.apk" "$work/peer-aligned.apk"
-"$bt/apksigner" verify --verbose "$out/atl-probe-peer.apk" | head -5
+# apksigner wants a JAR signature for API levels below 24, so check it as an API 24 app.
+"$bt/apksigner" verify --verbose --min-sdk-version 24 "$out/atl-probe-peer.apk" | head -5
 
 # --- upstream test apps, pinned ---
 commit=$(sed -n 's/^commit //p' "$here/compat/fixtures.txt")
