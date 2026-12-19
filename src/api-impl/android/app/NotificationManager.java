@@ -7,14 +7,29 @@ import android.content.Intent;
 import android.os.Handler;
 import android.os.Looper;
 import android.service.notification.StatusBarNotification;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 public class NotificationManager {
 
 	private static int mpris_notification_id = -1;
+	// Channels the app created this run, and ids it posted, so the queries and cancelAll work.
+	private static final Map<String, NotificationChannel> channels = new LinkedHashMap<String, NotificationChannel>();
+	private static final Set<Integer> posted = new LinkedHashSet<Integer>();
 
-	public void cancelAll() {}
+	public void cancelAll() {
+		List<Integer> ids;
+		synchronized (posted) {
+			ids = new ArrayList<Integer>(posted);
+		}
+		for (Integer id : ids)
+			cancel(null, id.intValue());
+	}
 
 	public void notify(String tag, int id, Notification notification) {
 		if (notification.style instanceof MediaStyle) { // MPRIS content is handled by MediaSession implementation
@@ -27,6 +42,9 @@ public class NotificationManager {
 		}
 
 		System.out.println("notify(" + tag + ", " + id + ", " + notification + ") called");
+		synchronized (posted) {
+			posted.add(Integer.valueOf(id));
+		}
 		long builder = nativeInitBuilder();
 		for (Notification.Action action : notification.actions) {
 			int intentType = -1;
@@ -57,6 +75,9 @@ public class NotificationManager {
 		new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
 			@Override
 			public void run() {
+				synchronized (posted) {
+					posted.remove(Integer.valueOf(id));
+				}
 				if (mpris_notification_id == id) {
 					mpris_notification_id = -1;
 					nativeCancelMPRIS();
@@ -71,7 +92,13 @@ public class NotificationManager {
 		cancel(null, id);
 	}
 
-	public void createNotificationChannel(NotificationChannel channel) {}
+	public void createNotificationChannel(NotificationChannel channel) {
+		if (channel == null || channel.getId() == null)
+			return;
+		synchronized (channels) {
+			channels.put(channel.getId(), channel);
+		}
+	}
 
 	protected native long nativeInitBuilder();
 	protected native void nativeAddAction(long builder, String title, int intentType, Intent intent);
@@ -83,7 +110,9 @@ public class NotificationManager {
 	public void createNotificationChannelGroup(NotificationChannelGroup v) {}
 
 	public List<NotificationChannel> getNotificationChannels() {
-		return Collections.emptyList();
+		synchronized (channels) {
+			return new ArrayList<NotificationChannel>(channels.values());
+		}
 	}
 
 	public List<NotificationChannelGroup> getNotificationChannelGroups() {
@@ -94,17 +123,27 @@ public class NotificationManager {
 		return true;
 	}
 
-	public void deleteNotificationChannel(String channelId) {}
+	public void deleteNotificationChannel(String channelId) {
+		synchronized (channels) {
+			channels.remove(channelId);
+		}
+	}
 
 	public void createNotificationChannelGroups(List<NotificationChannelGroup> groups) {}
 
-	public void createNotificationChannels(List<NotificationChannel> channels) {}
+	public void createNotificationChannels(List<NotificationChannel> list) {
+		if (list != null)
+			for (NotificationChannel c : list)
+				createNotificationChannel(c);
+	}
 
 	public StatusBarNotification[] getActiveNotifications() {
 		return new StatusBarNotification[0];
 	}
 
 	public NotificationChannel getNotificationChannel(String channel) {
-		return null;
+		synchronized (channels) {
+			return channels.get(channel);
+		}
 	}
 }
