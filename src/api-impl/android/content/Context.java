@@ -151,6 +151,8 @@ public abstract class Context {
 		Application application = ATLLoadedApp.getPrimaryApplication().getApplication();
 		application.native_window = native_window;
 		this_application = application;
+		// Answers given in an earlier run take effect for the audio and location code.
+		android.atl.ATLPermissions.applyNativeSwitches(application.getPackageName());
 		return application;
 	}
 
