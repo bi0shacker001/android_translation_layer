@@ -1,6 +1,5 @@
 {
- "target": "fedora45-x86_64",
- "note": "From ci/next run 50505060008. pass = must keep passing; anything else is reported, not gated.",
+ "note": "From ci/next runs 50505060008 and 50507682418. pass = must keep passing; anything else is reported, not gated.",
  "results": {
   "app.AdaptiveIconDemo": "pass",
   "app.com.ashwin.example.accelerometerdemo": "pass",
@@ -50,6 +49,8 @@
   "t1.uninstall": "pass",
   "t1.uninstall_keep_data": "pass",
   "t2.grants_honoured": "pass",
+  "t2.permission_prompt": "pass",
   "t2.probe_finished": "pass"
- }
+ },
+ "target": "fedora45-x86_64"
 }
