@@ -27,6 +27,7 @@ su builder -c "abuild-keygen -a -n -q"
 cp /home/builder/.abuild/*.rsa.pub /etc/apk/keys/
 echo "$repo/work" >> /etc/apk/repositories
 mkdir -p "$repo/work/$arch"
+chown -R builder:builder "$repo"
 apk update -q || true   # abuild installs build deps from the cached index
 
 build_one() {
