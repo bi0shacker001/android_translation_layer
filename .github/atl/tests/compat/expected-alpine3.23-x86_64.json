@@ -1,5 +1,5 @@
 {
- "note": "From ci/next run 50507682418. The Unity sample crashes here as on Fedora. pass = must keep passing; anything else is reported, not gated.",
+ "note": "From ci/next run 50507682418. The Unity sample crashes here as on Fedora. pass = must keep passing; anything else is reported, not gated. Updated from develop run 50517899414 (G8).",
  "results": {
   "app.AdaptiveIconDemo": "pass",
   "app.com.ashwin.example.accelerometerdemo": "pass",
@@ -17,8 +17,9 @@
   "probe.alarm_cancel": "pass",
   "probe.alarm_fires": "pass",
   "probe.broadcast_in_process": "pass",
-  "probe.check_signatures_peer": "fail",
+  "probe.check_signatures_peer": "pass",
   "probe.check_signatures_self": "pass",
+  "probe.check_signatures_v2": "pass",
   "probe.display_metrics": "pass",
   "probe.files_persist": "pass",
   "probe.installed_applications": "pass",
@@ -42,8 +43,10 @@
   "probe.sqlite": "pass",
   "t1.data_dir_peer": "pass",
   "t1.data_dir_probe": "pass",
+  "t1.data_dir_v2_peer": "pass",
   "t1.install_peer": "pass",
   "t1.install_probe": "pass",
+  "t1.install_v2_peer": "pass",
   "t1.list": "pass",
   "t1.list_after_uninstall": "pass",
   "t1.uninstall": "pass",
