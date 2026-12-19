@@ -30,7 +30,7 @@ makedepends="
 	libportal-dev
 	libsecret-dev
 	meson
-	openjdk8-jdk
+	openjdk17-jdk
 	openxr-dev
 	vulkan-loader-dev
 	webkit2gtk-6.0-dev
@@ -40,6 +40,9 @@ source="onii-atl-$pkgver.tar.gz"
 builddir="$srcdir/onii-atl-$pkgver"
 
 build() {
+	# The JNI wrapper generator needs Java 12 or newer (Path.of, Files.mismatch); the
+	# Android framework classes themselves are still built for Java 8.
+	export JAVA_HOME=/usr/lib/jvm/java-17-openjdk PATH="/usr/lib/jvm/java-17-openjdk/bin:$PATH"
 	# tool-deps.sh is bash; it fetches checksum-pinned build-only jars and an xmvn5-resolve shim.
 	bash -c '. "$0"/.github/atl/tool-deps.sh "$1"' "$builddir" "$srcdir/tool-deps"
 	export ATL_BUILD_JARS="$srcdir/tool-deps/build-jars" PATH="$srcdir/tool-deps/tools:$PATH"
