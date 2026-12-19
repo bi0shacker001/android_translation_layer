@@ -1876,35 +1876,13 @@ public class PackageManager {
 	 * @see #PERMISSION_DENIED
 	 */
 	public int checkPermission(String permName, String pkgName) {
-		if (permName != null && permName.endsWith(".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"))
-			return PERMISSION_GRANTED;
-
-		switch (permName) {
-			// TODO: we shouldn't just automatically grant these once we have bubblewrap set up
-			// for now, the app can access anything it wants, so no point telling it otherwise
-			case "android.permission.WRITE_EXTERNAL_STORAGE":
-			case "android.permission.READ_EXTERNAL_STORAGE":
-			case "com.google.android.c2dm.permission.SEND":
-				return PERMISSION_GRANTED;
-			case "android.permission.ACCESS_NETWORK_STATE":
-				return PERMISSION_GRANTED;
-			// only tell the app that it can access location if it *actually* can
-			// (until we find apps that refuse to launch without being lied to anyway)
-			case "android.permission.ACCESS_FINE_LOCATION":
-			case "android.permission.ACCESS_COARSE_LOCATION":
-				if (System.getenv("ATL_UGLY_ENABLE_LOCATION") != null)
-					return PERMISSION_GRANTED;
-				else
-					return PERMISSION_DENIED;
-			case "android.permission.RECORD_AUDIO":
-				if (System.getenv("ATL_UGLY_ENABLE_MICROPHONE") != null)
-					return PERMISSION_GRANTED;
-				else
-					return PERMISSION_DENIED;
-			default:
-				System.out.println("PackageManager.checkPermission: >" + permName + "< not handled\n");
-				return PERMISSION_DENIED;
-		}
+		// Storage, network and similar are granted without asking until per-app sandbox
+		// profiles exist; microphone, location and camera follow the person's answers
+		// (android.atl.ATLPermissions, doc/PackageState.md).
+		int result = android.atl.ATLPermissions.check(pkgName, permName);
+		if (result != PERMISSION_GRANTED)
+			System.out.println("PackageManager.checkPermission: >" + permName + "< denied");
+		return result;
 	}
 
 	/**
