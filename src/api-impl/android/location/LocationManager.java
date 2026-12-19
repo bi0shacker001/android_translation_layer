@@ -78,6 +78,7 @@ public class LocationManager {
 	}
 
 	public boolean isProviderEnabled(String provider) {
+		// The location code in C reads this switch; ATLPermissions turns it on when the person allows location.
 		return System.getenv("ATL_UGLY_ENABLE_LOCATION") != null;
 	}
 }

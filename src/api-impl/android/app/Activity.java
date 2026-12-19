@@ -2,6 +2,7 @@ package android.app;
 
 import android.app.ActionBar;
 import android.atl.ATLLoadedApp;
+import android.atl.ATLPermissions;
 import android.atl.annotation.Export;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
@@ -658,11 +659,14 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, La
 	}
 
 	public void requestPermissions(String[] permissions, int requestCode) {
-		Slog.w(TAG, "requestPermissions(" + Arrays.toString(permissions) + "): not handled");
+		ATLPermissions.request(this, permissions, requestCode);
+	}
+
+	public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
 	}
 
 	public boolean shouldShowRequestPermissionRationale(String permission) {
-		return true;
+		return ATLPermissions.shouldShowRationale(getPackageName(), permission);
 	}
 
 	public ActionBar getActionBar() {
