@@ -64,7 +64,18 @@ JNIEXPORT jint JNICALL Java_android_content_res_AssetManager_openAssetFd(JNIEnv 
 	struct Asset *asset = AssetManager_openNonAsset(asset_manager, file_name, mode);
 	android_log_printf(ANDROID_LOG_VERBOSE, "[" __FILE__ "]", "AssetManager_openAssetFd(%p, %s, %d, ...)\n", asset_manager, file_name, mode);
 
+	/* a missing file must reach Java as a negative fd, which openFd turns into
+	 * FileNotFoundException; apps such as SDL2 call openFd first and fall back
+	 * to open() when it throws */
+	if (!asset)
+		return -1;
+
 	fd = Asset_openFileDescriptor(asset, &offset, &size);
+	if (fd < 0) {
+		/* compressed entries have no file descriptor; nothing else holds the asset */
+		Asset_delete(asset);
+		return fd;
+	}
 
 	(*env)->SetLongArrayRegion(env, _offset, 0, 1, (jlong[]){offset});
 	(*env)->SetLongArrayRegion(env, _size, 0, 1, (jlong[]){size});
