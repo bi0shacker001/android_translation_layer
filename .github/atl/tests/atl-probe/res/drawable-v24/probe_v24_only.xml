@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- Exists only for Android 7.0 (API 24) and later, like the flower finder's images.
+     The probe's minimum version is 23, so ATL has to look past it to find this. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#ff7a3db8" />
+    <size android:width="8dp" android:height="8dp" />
+</shape>

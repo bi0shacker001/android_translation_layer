@@ -142,14 +142,75 @@ JNIEXPORT void JNICALL Java_android_content_res_AssetManager_destroyAsset(JNIEnv
 	Asset_delete(asset);
 }
 
-JNIEXPORT void JNICALL Java_android_content_res_AssetManager_init(JNIEnv *env, jobject this, jint sdk_version)
+/* libandroidfw can set the configuration but not read it back, so keep a copy for
+ * the second lookup done when a resource has no value for the reported version. */
+struct res_config {
+	struct ResTable_config config;
+	int fallback_sdk_version;
+};
+
+static struct res_config *get_res_config(JNIEnv *env, jobject this)
+{
+	return _PTR(_GET_LONG_FIELD(this, "mResConfig"));
+}
+
+static void set_configuration(JNIEnv *env, jobject this, struct AssetManager *asset_manager, const struct ResTable_config *config)
+{
+	struct res_config *res_config = get_res_config(env, this);
+	if (res_config)
+		res_config->config = *config;
+	AssetManager_setConfiguration(asset_manager, config);
+}
+
+static GHashTable *fallback_logged;
+G_LOCK_DEFINE_STATIC(fallback_logged);
+
+/* Called with the AssetManager locked, after a lookup at the reported version found
+ * nothing. Looks again at the fallback version, then restores the configuration. */
+static ApkAssetsCookie get_resource_fallback(JNIEnv *env, jobject this, struct AssetManager *asset_manager,
+                                             uint32_t resId, uint16_t density, bool resolve,
+                                             struct Res_value *value, struct ResTable_config *outConfig,
+                                             uint32_t *outSpecFlags, uint32_t *ref)
+{
+	struct res_config *res_config = get_res_config(env, this);
+	if (!res_config || res_config->fallback_sdk_version <= res_config->config.sdkVersion)
+		return -1;
+
+	struct ResTable_config config = res_config->config;
+	config.sdkVersion = res_config->fallback_sdk_version;
+	AssetManager_setConfiguration(asset_manager, &config);
+	ApkAssetsCookie cookie = AssetManager_getResource(asset_manager, resId, false, density,
+	                                                  value, outConfig, outSpecFlags);
+	if (resolve)
+		cookie = AssetManager_resolveReference(asset_manager, cookie, value, outConfig, outSpecFlags, ref);
+	AssetManager_setConfiguration(asset_manager, &res_config->config);
+
+	if (cookie >= 0) {
+		bool first;
+		G_LOCK(fallback_logged);
+		if (!fallback_logged)
+			fallback_logged = g_hash_table_new(NULL, NULL);
+		first = g_hash_table_add(fallback_logged, GUINT_TO_POINTER(resId));
+		G_UNLOCK(fallback_logged);
+		if (first)
+			android_log_printf(ANDROID_LOG_INFO, "[" __FILE__ "]",
+			                   "resource 0x%08x has no value for API %d; using its API %d value\n",
+			                   resId, res_config->config.sdkVersion, res_config->fallback_sdk_version);
+	}
+	return cookie;
+}
+
+JNIEXPORT void JNICALL Java_android_content_res_AssetManager_init(JNIEnv *env, jobject this, jint sdk_version, jint fallback_sdk_version)
 {
 	struct AssetManager *asset_manager = AssetManager_new();
 	const struct ResTable_config config = {
 		.density = /*ACONFIGURATION_DENSITY_MEDIUM*/ 160,
 		.sdkVersion = sdk_version,
 	};
-	AssetManager_setConfiguration(asset_manager, &config);
+	struct res_config *res_config = calloc(1, sizeof(*res_config));
+	res_config->fallback_sdk_version = fallback_sdk_version;
+	_SET_LONG_FIELD(this, "mResConfig", _INTPTR(res_config));
+	set_configuration(env, this, asset_manager, &config);
 	_SET_LONG_FIELD(this, "mObject", _INTPTR(asset_manager));
 }
 
@@ -195,6 +256,9 @@ JNIEXPORT jint JNICALL Java_android_content_res_AssetManager_loadResourceValue(J
 		                                       &value, &outConfig,
 		                                       &outSpecFlags, &ref);
 	}
+	if (cookie < 0)
+		cookie = get_resource_fallback(env, this, asset_manager, resId, density, resolve,
+		                               &value, &outConfig, &outSpecFlags, &ref);
 	if (cookie >= 0) {
 		_SET_INT_FIELD(outValue, "type", value.dataType);
 		_SET_INT_FIELD(outValue, "data", value.data);
@@ -617,7 +681,7 @@ JNIEXPORT void JNICALL Java_android_content_res_AssetManager_setConfiguration(
 		.uiMode = uiMode,
 		.sdkVersion = majorVersion
 	};
-	AssetManager_setConfiguration(asset_manager, &config);
+	set_configuration(env, this, asset_manager, &config);
 }
 
 JNIEXPORT jobjectArray JNICALL Java_android_content_res_AssetManager_list(JNIEnv *env, jobject this, jstring path_jstr)

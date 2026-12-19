@@ -21,6 +21,14 @@ public final class EarlyPackageParser {
 	private EarlyPackageParser() {}
 
 	public static int parseMinSdkInt(File apk, int def) {
+		return parseUsesSdkInt(apk, "minSdkVersion", def);
+	}
+
+	public static int parseTargetSdkInt(File apk, int def) {
+		return parseUsesSdkInt(apk, "targetSdkVersion", def);
+	}
+
+	private static int parseUsesSdkInt(File apk, String attribute, int def) {
 		try (ZipFile zipFile = new ZipFile(apk)) {
 			ZipEntry zipEntry = zipFile.getEntry(ANDROID_MANIFEST_FILENAME);
 			byte[] bytes;
@@ -37,7 +45,7 @@ public final class EarlyPackageParser {
 				while (eventType != XmlPullParser.END_DOCUMENT) {
 					if (eventType == XmlPullParser.START_TAG && parser.getName().equals("uses-sdk")) {
 						for (int i = 0; i < parser.getAttributeCount(); i++) {
-							if (parser.getAttributeName(i).equals("minSdkVersion")) {
+							if (parser.getAttributeName(i).equals(attribute)) {
 								return parser.getAttributeIntValue(i, def);
 							}
 						}

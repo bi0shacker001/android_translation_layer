@@ -121,6 +121,13 @@ public class Build {
 			String SDK_INT_str = System.getProperty("Build.VERSION.SDK_INT");
 			String mainApkPath;
 			int SDK_INT_tmp = Build.VERSION_CODES.GINGERBREAD;
+			int targetSdk = 0;
+			if ((mainApkPath = System.getProperty("atl.app.class.path")) != null) {
+				int index = mainApkPath.indexOf(':');
+				File mainApk = new File(index != -1 ? mainApkPath.substring(0, index) : mainApkPath);
+				if (mainApk.isFile())
+					targetSdk = EarlyPackageParser.parseTargetSdkInt(mainApk, 0);
+			}
 			if (SDK_INT_str != null) {
 				// Always force SDK_INT to be at least 1 as 0 is used to detect early accesses.
 				SDK_INT_tmp = Integer.parseInt(SDK_INT_str);
@@ -146,6 +153,13 @@ public class Build {
 
 			SDK_INT = SDK_INT_tmp;
 			RESOURCES_SDK_INT = (RESOURCES_SDK_INT_str != null) ? Math.max(Integer.parseInt(RESOURCES_SDK_INT_str), 1) : SDK_INT_tmp;
+
+			/* A resource that has no value for RESOURCES_SDK_INT is looked up once more as a
+			 * device at this version would see it, by default the app's targetSdkVersion.
+			 * Matching is unchanged for every resource that is found the first time. 0 = off. */
+			String RESOURCES_FALLBACK_SDK_INT_str = System.getProperty("Build.VERSION.RESOURCES_FALLBACK_SDK_INT");
+			int fallback = (RESOURCES_FALLBACK_SDK_INT_str != null) ? Integer.parseInt(RESOURCES_FALLBACK_SDK_INT_str) : targetSdk;
+			RESOURCES_FALLBACK_SDK_INT = (fallback > RESOURCES_SDK_INT) ? fallback : 0;
 		}
 
 		/**
@@ -188,6 +202,13 @@ public class Build {
 		 * @hide
 		 */
 		public static final int RESOURCES_SDK_INT;
+
+		/**
+		 * ATL only: the version used for a second resource lookup when the first finds
+		 * nothing, or 0 for none.
+		 * @hide
+		 */
+		public static final int RESOURCES_FALLBACK_SDK_INT;
 
 		public static final String SECURITY_PATCH = getString("ro.build.version.security_patch");
 

@@ -252,6 +252,17 @@ public class ProbeActivity extends Activity {
 			}
 		});
 
+		check("resource_newer_version_only", new Check() {
+			public String run() {
+				// Only in drawable-v24; this app's minimum version is 23 and its target 34.
+				int id = getResources().getIdentifier("probe_v24_only", "drawable", getPackageName());
+				if (id == 0)
+					return "FAIL:resource id not found";
+				android.graphics.drawable.Drawable d = getResources().getDrawable(id, null);
+				return d != null ? "loaded " + d.getClass().getSimpleName() : "FAIL:no drawable";
+			}
+		});
+
 		check("permission_internet", new Check() {
 			public String run() {
 				int r = checkSelfPermission(Manifest.permission.INTERNET);
