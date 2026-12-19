@@ -447,7 +447,10 @@ static int package_command(const char *package, gboolean keep_data, gboolean con
 			g_printerr("No matching installed APK for %s\n", package);
 			return 1;
 		}
-		int status = uninstall_package(base, package, keep_data, confirm);
+		jsize label_length = (*env)->GetArrayLength(env, bytes);
+		g_autofree char *label = g_malloc0(label_length + 1);
+		(*env)->GetByteArrayRegion(env, bytes, 0, label_length, (jbyte *)label);
+		int status = uninstall_package(base, package, *label ? label : package, keep_data, confirm);
 		if (status == 1)
 			g_printerr("Uninstall of %s incomplete\n", package);
 		return status;

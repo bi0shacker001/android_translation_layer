@@ -1769,11 +1769,20 @@ public class PackageManager {
 	 * @see #GET_UNINSTALLED_PACKAGES
 	 */
 	public List<PackageInfo> getInstalledPackages(int flags) {
+		List<PackageInfo> ret;
 		try {
-			return InstalledPackages.list(flags, null);
+			ret = InstalledPackages.list(flags, null);
 		} catch (java.io.IOException e) {
 			throw new IllegalStateException("Cannot enumerate installed packages", e);
 		}
+		// An APK launched without being installed is still running, so it is
+		// part of what Android would report as installed.
+		boolean found = false;
+		for (PackageInfo info : ret)
+			found |= info.packageName.equals(package_info.packageName);
+		if (!found && package_info != null)
+			ret.add(0, package_info);
+		return ret;
 	}
 
 	/**
@@ -2133,7 +2142,11 @@ public class PackageManager {
 	 * @see #GET_UNINSTALLED_PACKAGES
 	 */
 	public List<ApplicationInfo> getInstalledApplications(int flags) {
-		return null;
+		List<ApplicationInfo> ret = new ArrayList<ApplicationInfo>();
+		for (PackageInfo info : getInstalledPackages(flags))
+			if (info.applicationInfo != null)
+				ret.add(info.applicationInfo);
+		return ret;
 	}
 
 	/**
@@ -3181,7 +3194,7 @@ public class PackageManager {
 	 *
 	 * @hide
 	 */
-	public void deletePackage(String packageName, IPackageDeleteObserver observer, int flags) {
+	public void deletePackage(final String packageName, final IPackageDeleteObserver observer, final int flags) {
 		if (packageName == null || !packageName.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))
 			throw new IllegalArgumentException("Invalid package name");
 		if ((flags & ~DELETE_KEEP_DATA) != 0)
@@ -3189,24 +3202,27 @@ public class PackageManager {
 
 		// ATL cannot grant privileged Android package management permissions.
 		// Ask the desktop user before removing anything, off the caller's UI thread.
-		new Thread(() -> {
-			int result = DELETE_FAILED_INTERNAL_ERROR;
-			try {
-				ProcessBuilder command = new ProcessBuilder("android-translation-layer", "--confirm-uninstall", packageName);
-				if ((flags & DELETE_KEEP_DATA) != 0)
-					command.command().add("--keep-data");
-				int status = command.inheritIO().start().waitFor();
-				if (status == 0)
-					result = DELETE_SUCCEEDED;
-				else if (status == 2)
-					result = DELETE_FAILED_USER_RESTRICTED;
-			} catch (java.io.IOException e) {
-				Slog.e("PackageManager", "Cannot start uninstaller", e);
-			} catch (InterruptedException e) {
-				Thread.currentThread().interrupt();
+		new Thread(new Runnable() {
+			@Override
+			public void run() {
+				int result = DELETE_FAILED_INTERNAL_ERROR;
+				try {
+					ProcessBuilder command = new ProcessBuilder("android-translation-layer", "--confirm-uninstall", packageName);
+					if ((flags & DELETE_KEEP_DATA) != 0)
+						command.command().add("--keep-data");
+					int status = command.inheritIO().start().waitFor();
+					if (status == 0)
+						result = DELETE_SUCCEEDED;
+					else if (status == 2)
+						result = DELETE_FAILED_USER_RESTRICTED;
+				} catch (java.io.IOException e) {
+					Slog.e("PackageManager", "Cannot start uninstaller", e);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+				if (observer != null)
+					observer.packageDeleted(packageName, result);
 			}
-			if (observer != null)
-				observer.packageDeleted(packageName, result);
 		}, "ATL uninstall").start();
 	}
 

@@ -110,12 +110,12 @@ static void confirmed(GObject *dialog, GAsyncResult *result, gpointer data)
 	*(int *)data = gtk_alert_dialog_choose_finish(GTK_ALERT_DIALOG(dialog), result, NULL);
 }
 
-static gboolean confirm_removal(const char *package, gboolean keep_data)
+static gboolean confirm_removal(const char *label, gboolean keep_data)
 {
 	if (!gtk_init_check())
 		return FALSE;
-	g_autoptr(GtkAlertDialog) dialog = gtk_alert_dialog_new("Uninstall %s?", package);
-	gtk_alert_dialog_set_detail(dialog, keep_data ? "Application data will be kept." : "All application data will be deleted.");
+	g_autoptr(GtkAlertDialog) dialog = gtk_alert_dialog_new("Uninstall %s?", label);
+	gtk_alert_dialog_set_detail(dialog, keep_data ? "Its data will be kept." : "All of its data will be deleted.");
 	gtk_alert_dialog_set_buttons(dialog, (const char *[]){"Cancel", "Uninstall", NULL});
 	gtk_alert_dialog_set_cancel_button(dialog, 0);
 	gtk_alert_dialog_set_default_button(dialog, 0);
@@ -126,9 +126,9 @@ static gboolean confirm_removal(const char *package, gboolean keep_data)
 	return choice == 1;
 }
 
-int uninstall_package(const char *base, const char *package, gboolean keep_data, gboolean confirm)
+int uninstall_package(const char *base, const char *package, const char *label, gboolean keep_data, gboolean confirm)
 {
-	if (confirm && !confirm_removal(package, keep_data))
+	if (confirm && !confirm_removal(label, keep_data))
 		return 2;
 
 	g_autofree char *name = g_strconcat(package, ".apk", NULL);

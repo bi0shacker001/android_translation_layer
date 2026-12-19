@@ -70,8 +70,9 @@ final class InstalledPackages {
 	// Called by the CLI without loading an application or running APK code.
 	static byte[] query(String target) throws IOException {
 		List<PackageInfo> packages = list(0, target);
+		// For a single package, answer with its label so the CLI can name it.
 		if (target != null)
-			return packages.isEmpty() ? null : new byte[0];
+			return packages.isEmpty() ? null : label(packages.get(0)).getBytes("UTF-8");
 		StringWriter out = new StringWriter();
 		try (JsonWriter json = new JsonWriter(out)) {
 			json.beginArray();
