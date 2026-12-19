@@ -1,0 +1,40 @@
+maintainer="Bart Ribbers <bribbers@disroot.org>"
+pkgname=bionic_translation
+pkgver=0_git20260927
+pkgrel=0
+_commit="6253dec7f24a57a94039a088cb436d880e92e3be"
+pkgdesc="A set of libraries for loading bionic-linked .so files on musl/glibc"
+url="https://gitlab.com/android_translation_layer/bionic_translation"
+arch="x86_64 aarch64 armv7 x86"
+license="Apache-2.0"
+makedepends="
+	elfutils-dev
+	libbsd-dev
+	libunwind-dev
+	mesa-dev
+	meson
+	samurai
+	"
+checkdepends="bubblewrap"
+subpackages="$pkgname-dev $pkgname-dbg"
+source="https://gitlab.com/android_translation_layer/bionic_translation/-/archive/$_commit/bionic_translation-$_commit.tar.gz"
+options="!check" # Tests require bubblewrap which can not run in CI/containerized environments
+builddir="$srcdir/bionic_translation-$_commit"
+
+build() {
+	abuild-meson \
+		. output
+	meson compile -C output
+}
+
+check() {
+	meson test --print-errorlogs -C output
+}
+
+package() {
+	DESTDIR="$pkgdir" meson install --no-rebuild -C output
+}
+
+sha512sums="
+e15ed7c3003d96f14d3a40ef239e1d21969b5165c02c6584fd2135b8e58cb2e19cb4a05c4d6bb121cd05457d8e8a96a7e85c2674c83827aae69e92418b2c2d91  bionic_translation-6253dec7f24a57a94039a088cb436d880e92e3be.tar.gz
+"

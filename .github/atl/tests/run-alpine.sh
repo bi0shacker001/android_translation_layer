@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Disposable alpine:3.23 CI container only: install onii-atl from the repository
+# this run built and run the headless compatibility check against it.
+set -euo pipefail
+test -f /.dockerenv
+repo=${1:?directory holding <arch>/APKINDEX.tar.gz}
+fixtures=${2:?directory with fixtures.json}
+out=${3:?output directory}
+here=$(cd "$(dirname "$0")" && pwd)
+arch=$(uname -m)
+cp "$repo/$arch"/*.rsa.pub /etc/apk/keys/
+echo "$repo" >> /etc/apk/repositories
+apk update
+apk add --no-cache onii-atl sway grim python3 py3-pillow dbus procps \
+  mesa-dri-gallium mesa-egl mesa-gl font-noto adwaita-icon-theme
+apk info -v onii-atl
+mkdir -p "$out"
+apk info -v onii-atl > "$out/package.txt"
+cd /tmp
+dbus-run-session -- python3 -I "$here/compat/atl_compat.py" \
+  --fixtures "$fixtures" --out "$out" --target "alpine3.23-$arch" \
+  --expected "$here/compat/expected-alpine3.23-$arch.json"

@@ -80,3 +80,66 @@ jobs:
           name: atl-compat-fedora45-x86_64
           path: evidence/
           retention-days: 90
+
+  # Tracker #1007 G6: onii-atl for postmarketOS (Lilac), Alpine 3.23. Alpine runs
+  # through docker on the host runner (the runner's actions cannot run inside musl on arm64).
+  alpine:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+          - arch: x86_64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build dependencies and onii-atl in alpine:3.23
+        run: docker run --rm -v "$PWD:/w" -w /w alpine:3.23 sh -c 'apk add --no-cache bash git && bash .github/atl/apk/build-alpine.sh'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: atl-alpine-3.23-${{ matrix.arch }}-apk
+          path: out/
+          if-no-files-found: error
+
+  compat-alpine:
+    needs: [alpine, fixtures]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+          - arch: x86_64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: atl-alpine-3.23-${{ matrix.arch }}-apk
+          path: apkrepo
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: atl-test-fixtures
+          path: fixtures
+      - name: Headless compatibility check in alpine:3.23
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w -e GITHUB_STEP_SUMMARY=/w/summary.md alpine:3.23 \
+            sh -c 'apk add --no-cache bash && bash .github/atl/tests/run-alpine.sh /w/apkrepo /w/fixtures /w/evidence'
+      - name: Summary
+        if: always()
+        run: test -f summary.md && cat summary.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: atl-compat-alpine3.23-${{ matrix.arch }}
+          path: evidence/
+          retention-days: 90
