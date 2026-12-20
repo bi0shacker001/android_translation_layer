@@ -64,4 +64,60 @@ public class Fragment {
 	public Activity getActivity() {
 		return activity;
 	}
+
+	public Context getContext() {
+		return activity;
+	}
+
+	public View getView() {
+		return view;
+	}
+
+	public boolean isAdded() {
+		return activity != null;
+	}
+
+	private Bundle arguments;
+	private boolean hasOptionsMenu;
+
+	public void setArguments(Bundle args) {
+		arguments = args;
+	}
+
+	public Bundle getArguments() {
+		return arguments;
+	}
+
+	public void setRetainInstance(boolean retain) {}
+
+	// fragment option menus are not merged into the activity's menu yet, so this is only remembered
+	public void setHasOptionsMenu(boolean hasMenu) {
+		hasOptionsMenu = hasMenu;
+	}
+
+	public void onCreateOptionsMenu(android.view.Menu menu, android.view.MenuInflater inflater) {}
+
+	public void onPrepareOptionsMenu(android.view.Menu menu) {}
+
+	public boolean onOptionsItemSelected(android.view.MenuItem item) {
+		return false;
+	}
+
+	public void onSaveInstanceState(Bundle outState) {}
+
+	public android.content.res.Resources getResources() {
+		return activity.getResources();
+	}
+
+	public String getString(int resId) {
+		return activity.getString(resId);
+	}
+
+	public String getString(int resId, Object... formatArgs) {
+		return activity.getString(resId, formatArgs);
+	}
+
+	public void startActivity(android.content.Intent intent) {
+		activity.startActivity(intent);
+	}
 }
