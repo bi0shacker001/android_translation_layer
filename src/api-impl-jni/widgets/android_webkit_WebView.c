@@ -49,16 +49,23 @@ static gboolean package_in_user_allowlist(const char *package_name)
 
 static gboolean webview_enabled_for(JNIEnv *env, jobject context)
 {
-	if (getenv("ATL_UGLY_ENABLE_WEBVIEW"))
-		return TRUE;
+	const char *reason = NULL;
+	const char *package_name = NULL;
 	jstring package_jstr = context ? J__Context__getPackageName(env, context) : NULL;
-	if (!package_jstr)
-		return FALSE;
-	const char *package_name = _CSTRING(package_jstr);
-	for (int i = 0; webview_builtin_allowlist[i]; i++)
-		if (strcmp(webview_builtin_allowlist[i], package_name) == 0)
-			return TRUE;
-	return package_in_user_allowlist(package_name);
+	if (package_jstr)
+		package_name = _CSTRING(package_jstr);
+
+	if (getenv("ATL_UGLY_ENABLE_WEBVIEW")) {
+		reason = "ATL_UGLY_ENABLE_WEBVIEW is set";
+	} else if (package_name) {
+		for (int i = 0; webview_builtin_allowlist[i]; i++)
+			if (strcmp(webview_builtin_allowlist[i], package_name) == 0)
+				reason = "built-in allow-list";
+		if (!reason && package_in_user_allowlist(package_name))
+			reason = "user allow-list";
+	}
+	g_message("WebView %s for %s%s%s", reason ? "enabled" : "stubbed as a plain View", package_name ? package_name : "(unknown package)", reason ? ": " : "", reason ? reason : "");
+	return reason != NULL;
 }
 
 static void asset_uri_scheme_request_cb(WebKitURISchemeRequest *request, gpointer user_data)
