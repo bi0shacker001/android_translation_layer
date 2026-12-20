@@ -34,6 +34,16 @@ public class PreferenceManager {
 		System.out.println("android.preference.PrefereceManager.setDefaultValues: STUB");
 	}
 
+	public void setSharedPreferencesName(String name) {
+		sharedPreferences = context.getSharedPreferences(name, sharedPreferencesMode);
+	}
+
+	public void setSharedPreferencesMode(int mode) {
+		sharedPreferencesMode = mode;
+	}
+
+	private int sharedPreferencesMode = 0;
+
 	public SharedPreferences getSharedPreferences() {
 		return sharedPreferences;
 	}

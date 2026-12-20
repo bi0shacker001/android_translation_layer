@@ -11,6 +11,17 @@ public abstract class PreferenceFragment extends Fragment {
 
 	private ListView list;
 	private PreferenceScreen preferenceScreen;
+	private PreferenceManager preferenceManager;
+
+	public PreferenceManager getPreferenceManager() {
+		if (preferenceManager == null)
+			preferenceManager = new PreferenceManager(getActivity());
+		return preferenceManager;
+	}
+
+	public PreferenceScreen getPreferenceScreen() {
+		return preferenceScreen;
+	}
 
 	@Override
 	public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
@@ -31,7 +42,7 @@ public abstract class PreferenceFragment extends Fragment {
 	}
 
 	public void addPreferencesFromResource(int preferencesResId) {
-		preferenceScreen = new PreferenceManager(getActivity()).inflateFromResource(getActivity(), preferencesResId, preferenceScreen);
+		preferenceScreen = getPreferenceManager().inflateFromResource(getActivity(), preferencesResId, preferenceScreen);
 		bindPreferences();
 	}
 

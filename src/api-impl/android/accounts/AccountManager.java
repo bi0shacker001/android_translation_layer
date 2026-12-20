@@ -182,6 +182,11 @@ public class AccountManager {
 	                                         Handler handler, boolean updateImmediately, String[] accountTypes) {
 	}
 
+	public void addOnAccountsUpdatedListener(final OnAccountsUpdateListener listener,
+	                                         Handler handler, boolean updateImmediately) {
+		addOnAccountsUpdatedListener(listener, handler, updateImmediately, null);
+	}
+
 	public void removeOnAccountsUpdatedListener(OnAccountsUpdateListener listener) {
 	}
 
