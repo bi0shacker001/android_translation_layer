@@ -10,8 +10,56 @@
 #include "../AssetInputStream.h"
 #include "WrapperWidget.h"
 
+#include "../generated_headers/android_content_Context.h"
 #include "../generated_headers/android_view_View.h"
 #include "../generated_headers/android_webkit_WebView.h"
+
+
+/*
+ * The WebKit widget is created only for apps that use WebView for its intended purpose: apps on the
+ * built-in list, apps in the user's ~/.config/atl/webview-allowlist (one package name per line), or
+ * everything if ATL_UGLY_ENABLE_WEBVIEW is set. For all other apps WebView stays a plain View, which
+ * avoids spending resources on WebViews used only for ads and fingerprinting.
+ */
+static const char *const webview_builtin_allowlist[] = {
+	"de.baumann.browser",
+	"org.wikipedia",
+	"com.fsck.k9",
+	"im.vector.app",
+	"org.tasks",
+	NULL,
+};
+
+static gboolean webview_enabled = FALSE;
+
+static gboolean package_in_user_allowlist(const char *package_name)
+{
+	g_autofree char *path = g_build_filename(g_get_user_config_dir(), "atl", "webview-allowlist", NULL);
+	g_autofree char *contents = NULL;
+	if (!g_file_get_contents(path, &contents, NULL, NULL))
+		return FALSE;
+	g_auto(GStrv) lines = g_strsplit(contents, "\n", -1);
+	for (int i = 0; lines[i]; i++) {
+		char *line = g_strstrip(lines[i]);
+		if (*line && *line != '#' && strcmp(line, package_name) == 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+static gboolean webview_enabled_for(JNIEnv *env, jobject context)
+{
+	if (getenv("ATL_UGLY_ENABLE_WEBVIEW"))
+		return TRUE;
+	jstring package_jstr = context ? J__Context__getPackageName(env, context) : NULL;
+	if (!package_jstr)
+		return FALSE;
+	const char *package_name = _CSTRING(package_jstr);
+	for (int i = 0; webview_builtin_allowlist[i]; i++)
+		if (strcmp(webview_builtin_allowlist[i], package_name) == 0)
+			return TRUE;
+	return package_in_user_allowlist(package_name);
+}
 
 static void asset_uri_scheme_request_cb(WebKitURISchemeRequest *request, gpointer user_data)
 {
@@ -75,7 +123,8 @@ JNIEXPORT jlong JNICALL Java_android_webkit_WebView_native_1constructor(JNIEnv *
 	 * a waste of resources even if we deal with fingerprinting and ads in some other way
 	 * in the future.
 	 */
-	if (!getenv("ATL_UGLY_ENABLE_WEBVIEW"))
+	webview_enabled = webview_enabled_for(env, context);
+	if (!webview_enabled)
 		return Java_android_view_View_native_1constructor(env, this, context, attrs);
 
 	GtkWidget *wrapper = g_object_ref(wrapper_widget_new());
@@ -93,7 +142,7 @@ JNIEXPORT jlong JNICALL Java_android_webkit_WebView_native_1constructor(JNIEnv *
 
 JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1loadUrl(JNIEnv *env, jobject this, jlong widget_ptr, jstring url)
 {
-	if (!getenv("ATL_UGLY_ENABLE_WEBVIEW"))
+	if (!webview_enabled)
 		return;
 
 	WebKitWebView *webview = _PTR(widget_ptr);
@@ -102,7 +151,7 @@ JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1loadUrl(JNIEnv *env, 
 
 JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1loadDataWithBaseURL(JNIEnv *env, jobject this, jlong widget_ptr, jstring base_url, jstring data_jstr, jstring mime_type, jstring encoding)
 {
-	if (!getenv("ATL_UGLY_ENABLE_WEBVIEW"))
+	if (!webview_enabled)
 		return;
 
 	WebKitWebView *webview = _PTR(widget_ptr);
@@ -113,11 +162,11 @@ JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1loadDataWithBaseURL(J
 	webkit_web_view_load_bytes(webview, g_bytes_new(data, data_len), mime_type ? _CSTRING(mime_type) : "text/html", encoding ? _CSTRING(encoding) : NULL, base_url ? _CSTRING(base_url) : NULL);
 }
 
-/* the WebKit widget only exists when ATL_UGLY_ENABLE_WEBVIEW is set, otherwise widget_ptr is a plain View */
+/* the WebKit widget only exists when the WebView is enabled for the app (see webview_enabled_for), otherwise widget_ptr is a plain View */
 
 JNIEXPORT jstring JNICALL Java_android_webkit_WebView_native_1getUrl(JNIEnv *env, jobject this, jlong widget_ptr)
 {
-	if (!getenv("ATL_UGLY_ENABLE_WEBVIEW"))
+	if (!webview_enabled)
 		return NULL;
 	const char *uri = webkit_web_view_get_uri(_PTR(widget_ptr));
 	return uri ? _JSTRING(uri) : NULL;
@@ -125,7 +174,7 @@ JNIEXPORT jstring JNICALL Java_android_webkit_WebView_native_1getUrl(JNIEnv *env
 
 JNIEXPORT jstring JNICALL Java_android_webkit_WebView_native_1getTitle(JNIEnv *env, jobject this, jlong widget_ptr)
 {
-	if (!getenv("ATL_UGLY_ENABLE_WEBVIEW"))
+	if (!webview_enabled)
 		return NULL;
 	const char *title = webkit_web_view_get_title(_PTR(widget_ptr));
 	return title ? _JSTRING(title) : NULL;
@@ -133,38 +182,38 @@ JNIEXPORT jstring JNICALL Java_android_webkit_WebView_native_1getTitle(JNIEnv *e
 
 JNIEXPORT jboolean JNICALL Java_android_webkit_WebView_native_1canGoBack(JNIEnv *env, jobject this, jlong widget_ptr)
 {
-	if (!getenv("ATL_UGLY_ENABLE_WEBVIEW"))
+	if (!webview_enabled)
 		return JNI_FALSE;
 	return webkit_web_view_can_go_back(_PTR(widget_ptr));
 }
 
 JNIEXPORT jboolean JNICALL Java_android_webkit_WebView_native_1canGoForward(JNIEnv *env, jobject this, jlong widget_ptr)
 {
-	if (!getenv("ATL_UGLY_ENABLE_WEBVIEW"))
+	if (!webview_enabled)
 		return JNI_FALSE;
 	return webkit_web_view_can_go_forward(_PTR(widget_ptr));
 }
 
 JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1goBack(JNIEnv *env, jobject this, jlong widget_ptr)
 {
-	if (getenv("ATL_UGLY_ENABLE_WEBVIEW"))
+	if (webview_enabled)
 		webkit_web_view_go_back(_PTR(widget_ptr));
 }
 
 JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1goForward(JNIEnv *env, jobject this, jlong widget_ptr)
 {
-	if (getenv("ATL_UGLY_ENABLE_WEBVIEW"))
+	if (webview_enabled)
 		webkit_web_view_go_forward(_PTR(widget_ptr));
 }
 
 JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1reload(JNIEnv *env, jobject this, jlong widget_ptr)
 {
-	if (getenv("ATL_UGLY_ENABLE_WEBVIEW"))
+	if (webview_enabled)
 		webkit_web_view_reload(_PTR(widget_ptr));
 }
 
 JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1stopLoading(JNIEnv *env, jobject this, jlong widget_ptr)
 {
-	if (getenv("ATL_UGLY_ENABLE_WEBVIEW"))
+	if (webview_enabled)
 		webkit_web_view_stop_loading(_PTR(widget_ptr));
 }

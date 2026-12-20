@@ -27,10 +27,11 @@ The following environment variables are recognized by the main executable:
 
 ---
 
-`ATL_UGLY_ENABLE_WEBVIEW=` - if not set, WebView will be stubbed as a generic View; this will avoid
-                             wasting resources on WebViews which are only used for fingerprinting and ads
-
-                             (set this for apps that use WebView for it's intended purpose)
+`ATL_UGLY_ENABLE_WEBVIEW=` - if set, WebView works (WebKitGTK) for every app. If not set, WebView works only for apps on
+                             the built-in allow-list (browsers, mail readers etc.) or listed in
+                             `~/.config/atl/webview-allowlist` (one package name per line, `#` comments). For all other
+                             apps WebView is stubbed as a generic View; this avoids wasting resources on WebViews which
+                             are only used for fingerprinting and ads
 
 ---
 
