@@ -36,6 +36,19 @@ static void web_view_load_changed(WebKitWebView *web_view, WebKitLoadEvent load_
 	J__WebView__internalLoadChanged(env, wrapper->jobj, load_event, _JSTRING(webkit_web_view_get_uri(web_view)));
 }
 
+static void web_view_progress_changed(WebKitWebView *web_view, GParamSpec *pspec, WrapperWidget *wrapper)
+{
+	JNIEnv *env = get_jni_env();
+	J__WebView__internalProgressChanged(env, wrapper->jobj, (jint)(webkit_web_view_get_estimated_load_progress(web_view) * 100));
+}
+
+static void web_view_title_changed(WebKitWebView *web_view, GParamSpec *pspec, WrapperWidget *wrapper)
+{
+	JNIEnv *env = get_jni_env();
+	const char *title = webkit_web_view_get_title(web_view);
+	J__WebView__internalTitleChanged(env, wrapper->jobj, title ? _JSTRING(title) : NULL);
+}
+
 static gboolean decide_policy(WebKitWebView *web_view, WebKitPolicyDecision *decision, WebKitPolicyDecisionType type, WrapperWidget *wrapper)
 {
 	if (type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION) {
@@ -73,6 +86,8 @@ JNIEXPORT jlong JNICALL Java_android_webkit_WebView_native_1constructor(JNIEnv *
 	webkit_web_context_register_uri_scheme(webkit_web_view_get_context(WEBKIT_WEB_VIEW(webview)), "android-asset", asset_uri_scheme_request_cb, NULL, NULL);
 	g_signal_connect(G_OBJECT(webview), "load-changed", G_CALLBACK(web_view_load_changed), NULL);
 	g_signal_connect(webview, "decide-policy", G_CALLBACK(decide_policy), wrapper);
+	g_signal_connect(webview, "notify::estimated-load-progress", G_CALLBACK(web_view_progress_changed), wrapper);
+	g_signal_connect(webview, "notify::title", G_CALLBACK(web_view_title_changed), wrapper);
 	return _INTPTR(webview);
 }
 
@@ -96,4 +111,60 @@ JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1loadDataWithBaseURL(J
 	char *data = malloc(data_len + 1); // + 1 for NUL
 	(*env)->GetStringUTFRegion(env, data_jstr, 0, data_jlen, data);
 	webkit_web_view_load_bytes(webview, g_bytes_new(data, data_len), mime_type ? _CSTRING(mime_type) : "text/html", encoding ? _CSTRING(encoding) : NULL, base_url ? _CSTRING(base_url) : NULL);
+}
+
+/* the WebKit widget only exists when ATL_UGLY_ENABLE_WEBVIEW is set, otherwise widget_ptr is a plain View */
+
+JNIEXPORT jstring JNICALL Java_android_webkit_WebView_native_1getUrl(JNIEnv *env, jobject this, jlong widget_ptr)
+{
+	if (!getenv("ATL_UGLY_ENABLE_WEBVIEW"))
+		return NULL;
+	const char *uri = webkit_web_view_get_uri(_PTR(widget_ptr));
+	return uri ? _JSTRING(uri) : NULL;
+}
+
+JNIEXPORT jstring JNICALL Java_android_webkit_WebView_native_1getTitle(JNIEnv *env, jobject this, jlong widget_ptr)
+{
+	if (!getenv("ATL_UGLY_ENABLE_WEBVIEW"))
+		return NULL;
+	const char *title = webkit_web_view_get_title(_PTR(widget_ptr));
+	return title ? _JSTRING(title) : NULL;
+}
+
+JNIEXPORT jboolean JNICALL Java_android_webkit_WebView_native_1canGoBack(JNIEnv *env, jobject this, jlong widget_ptr)
+{
+	if (!getenv("ATL_UGLY_ENABLE_WEBVIEW"))
+		return JNI_FALSE;
+	return webkit_web_view_can_go_back(_PTR(widget_ptr));
+}
+
+JNIEXPORT jboolean JNICALL Java_android_webkit_WebView_native_1canGoForward(JNIEnv *env, jobject this, jlong widget_ptr)
+{
+	if (!getenv("ATL_UGLY_ENABLE_WEBVIEW"))
+		return JNI_FALSE;
+	return webkit_web_view_can_go_forward(_PTR(widget_ptr));
+}
+
+JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1goBack(JNIEnv *env, jobject this, jlong widget_ptr)
+{
+	if (getenv("ATL_UGLY_ENABLE_WEBVIEW"))
+		webkit_web_view_go_back(_PTR(widget_ptr));
+}
+
+JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1goForward(JNIEnv *env, jobject this, jlong widget_ptr)
+{
+	if (getenv("ATL_UGLY_ENABLE_WEBVIEW"))
+		webkit_web_view_go_forward(_PTR(widget_ptr));
+}
+
+JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1reload(JNIEnv *env, jobject this, jlong widget_ptr)
+{
+	if (getenv("ATL_UGLY_ENABLE_WEBVIEW"))
+		webkit_web_view_reload(_PTR(widget_ptr));
+}
+
+JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1stopLoading(JNIEnv *env, jobject this, jlong widget_ptr)
+{
+	if (getenv("ATL_UGLY_ENABLE_WEBVIEW"))
+		webkit_web_view_stop_loading(_PTR(widget_ptr));
 }

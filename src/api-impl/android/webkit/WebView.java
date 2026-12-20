@@ -11,6 +11,11 @@ import android.view.ViewGroup;
 public class WebView extends ViewGroup {
 
 	private WebViewClient webViewClient;
+	private WebChromeClient webChromeClient;
+	// remembered on the Java side so the navigation getters work when the WebKit widget is disabled
+	private String currentUrl;
+	private String currentTitle;
+	private int currentProgress;
 
 	public WebView(Context context) {
 		this(context, null);
@@ -74,7 +79,61 @@ public class WebView extends ViewGroup {
 		}
 	}
 
-	public void setWebChromeClient(WebChromeClient dummy) {}
+	public void setWebChromeClient(WebChromeClient client) {
+		this.webChromeClient = client;
+	}
+
+	@Export
+	void internalProgressChanged(int progress) {
+		currentProgress = progress;
+		if (webChromeClient != null)
+			webChromeClient.onProgressChanged(this, progress);
+	}
+
+	@Export
+	void internalTitleChanged(String title) {
+		currentTitle = title;
+		if (webChromeClient != null)
+			webChromeClient.onReceivedTitle(this, title);
+	}
+
+	public String getUrl() {
+		String url = native_getUrl(widget);
+		return url != null ? url : currentUrl;
+	}
+
+	public String getOriginalUrl() {
+		return getUrl();
+	}
+
+	public String getTitle() {
+		String title = native_getTitle(widget);
+		return title != null ? title : currentTitle;
+	}
+
+	public int getProgress() {
+		return currentProgress;
+	}
+
+	public boolean canGoBack() {
+		return native_canGoBack(widget);
+	}
+
+	public boolean canGoForward() {
+		return native_canGoForward(widget);
+	}
+
+	public void goBack() {
+		native_goBack(widget);
+	}
+
+	public void goForward() {
+		native_goForward(widget);
+	}
+
+	public void reload() {
+		native_reload(widget);
+	}
 
 	public void removeAllViews() {}
 
@@ -89,6 +148,7 @@ public class WebView extends ViewGroup {
 		}
 		// webkit doesn't allow overwriting the file:// uri scheme. So we replace it with the android-asset:// scheme
 		data = data.replace("file:///android_asset/", "android-asset:///assets/");
+		currentUrl = baseUrl;
 		native_loadDataWithBaseURL(widget, baseUrl, data, mimeType, encoding);
 	}
 
@@ -99,10 +159,13 @@ public class WebView extends ViewGroup {
 		}
 		// webkit doesn't allow overwriting the file:// uri scheme. So we replace it with the android-asset:// scheme
 		url = url.replace("file:///android_asset/", "android-asset:///assets/");
+		currentUrl = url;
 		native_loadUrl(widget, url);
 	}
 
-	public void stopLoading() {}
+	public void stopLoading() {
+		native_stopLoading(widget);
+	}
 
 	// to be used by native code
 	@Export
@@ -149,4 +212,12 @@ public class WebView extends ViewGroup {
 	protected native long native_constructor(Context context, AttributeSet attrs);
 	private native void native_loadDataWithBaseURL(long widget, String baseUrl, String data, String mimeType, String encoding);
 	private native void native_loadUrl(long widget, String url);
+	private native String native_getUrl(long widget);
+	private native String native_getTitle(long widget);
+	private native boolean native_canGoBack(long widget);
+	private native boolean native_canGoForward(long widget);
+	private native void native_goBack(long widget);
+	private native void native_goForward(long widget);
+	private native void native_reload(long widget);
+	private native void native_stopLoading(long widget);
 }
