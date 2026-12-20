@@ -211,6 +211,16 @@ extern "C" {
 #define android_widget_EditText_TEXT_DIRECTION_LTR 3L
 #undef android_widget_EditText_TEXT_DIRECTION_RTL
 #define android_widget_EditText_TEXT_DIRECTION_RTL 4L
+#undef android_widget_EditText_PFLAG_SELECTED
+#define android_widget_EditText_PFLAG_SELECTED 4L
+#undef android_widget_EditText_PFLAG_DRAWABLE_STATE_DIRTY
+#define android_widget_EditText_PFLAG_DRAWABLE_STATE_DIRTY 1024L
+#undef android_widget_EditText_PFLAG_PRESSED
+#define android_widget_EditText_PFLAG_PRESSED 16384L
+#undef android_widget_EditText_PFLAG_HOVERED
+#define android_widget_EditText_PFLAG_HOVERED 268435456L
+#undef android_widget_EditText_PFLAG_ACTIVATED
+#define android_widget_EditText_PFLAG_ACTIVATED 1073741824L
 /*
  * Class:     android_widget_EditText
  * Method:    native_constructor
@@ -226,30 +236,6 @@ JNIEXPORT jlong JNICALL Java_android_widget_EditText_native_1constructor
  */
 JNIEXPORT jstring JNICALL Java_android_widget_EditText_native_1getText
   (JNIEnv *, jobject, jlong);
-
-/*
- * Class:     android_widget_EditText
- * Method:    native_addTextChangedListener
- * Signature: (JLandroid/text/TextWatcher;)V
- */
-JNIEXPORT void JNICALL Java_android_widget_EditText_native_1addTextChangedListener
-  (JNIEnv *, jobject, jlong, jobject);
-
-/*
- * Class:     android_widget_EditText
- * Method:    native_removeTextChangedListener
- * Signature: (JLandroid/text/TextWatcher;)V
- */
-JNIEXPORT void JNICALL Java_android_widget_EditText_native_1removeTextChangedListener
-  (JNIEnv *, jobject, jlong, jobject);
-
-/*
- * Class:     android_widget_EditText
- * Method:    native_setOnEditorActionListener
- * Signature: (JLandroid/widget/TextView/OnEditorActionListener;)V
- */
-JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setOnEditorActionListener
-  (JNIEnv *, jobject, jlong, jobject);
 
 /*
  * Class:     android_widget_EditText

@@ -4,8 +4,8 @@ import android.content.Context;
 import android.graphics.drawable.Drawable;
 import android.text.Editable;
 import android.text.SpannableStringBuilder;
-import android.text.TextWatcher;
 import android.util.AttributeSet;
+import android.view.MotionEvent;
 
 public class EditText extends TextView {
 	public EditText(Context context) {
@@ -23,12 +23,14 @@ public class EditText extends TextView {
 	@Override
 	protected native long native_constructor(Context context, AttributeSet attrs);
 	protected native String native_getText(long widget);
-	protected native void native_addTextChangedListener(long widget, TextWatcher watcher);
-	protected native void native_removeTextChangedListener(long widget, TextWatcher watcher);
-	protected native void native_setOnEditorActionListener(long widget, OnEditorActionListener l);
 	protected native void native_setText(long widget, String text);
 	protected native void native_setHint(long widget, CharSequence s);
 	protected native CharSequence native_getHint(long widget); // gtk_entry_set_placeholder_text
+
+	@Override
+	public boolean onTouchEvent(MotionEvent event) {
+		return native_gtkEventPropagation();
+	}
 
 	public Editable getText() {
 		return new SpannableStringBuilder(native_getText(widget));
@@ -44,21 +46,6 @@ public class EditText extends TextView {
 	}
 	@Override
 	public void setTextSize(float size) {}
-
-	@Override
-	public void removeTextChangedListener(TextWatcher watcher) {
-		native_removeTextChangedListener(widget, watcher);
-	}
-
-	@Override
-	public void addTextChangedListener(TextWatcher watcher) {
-		native_addTextChangedListener(widget, watcher);
-	}
-
-	@Override
-	public void setOnEditorActionListener(OnEditorActionListener l) {
-		native_setOnEditorActionListener(widget, l);
-	}
 
 	@Override
 	public void setCompoundDrawables(Drawable left, Drawable top, Drawable right, Drawable bottom) {}

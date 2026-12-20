@@ -49,6 +49,9 @@ public class PopupWindow {
 	private View contentView;
 	private Drawable background;
 	private long popover; // native pointer to GtkPopover
+	private boolean focusable;
+	private boolean touchModal;
+	private OnDismissListener onDismissListener;
 
 	public interface OnDismissListener {
 		@Export
@@ -75,7 +78,10 @@ public class PopupWindow {
 		return native_isShowing(popover);
 	}
 
-	public void setFocusable(boolean focusable) {}
+	public void setFocusable(boolean focusable) {
+		this.focusable = focusable;
+		setTouchModal(focusable || touchModal);
+	}
 
 	public Drawable getBackground() {
 		return background;
@@ -85,6 +91,7 @@ public class PopupWindow {
 		contentView = view;
 		if (contentView != null) {
 			contentView.setBackground(getBackground());
+			contentView.native_registerTouchEventPropagation(contentView.widget);
 		}
 		native_setContentView(popover, view == null ? 0 : view.widget);
 	}
@@ -94,10 +101,7 @@ public class PopupWindow {
 	public int getMaxAvailableHeight(View anchor, int yOffset, boolean ignoreKeyboard) { return 500; }
 
 	public void setOutsideTouchable(boolean touchable) {
-		/* FIXME: the semantics are different, this seems to specifically exist for cases
-		 * where the popup is *not* modal, so that in addition to the window behind getting
-		 * the real event, the popup gets a special MotionEvent.ACTION_OUTSIDE event */
-		native_setTouchModal(popover, touchable);
+		native_setOutsideTouchable(popover, touchable);
 	}
 
 	public void setTouchInterceptor(View.OnTouchListener listener) {}
@@ -122,6 +126,10 @@ public class PopupWindow {
 		native_showAsDropDown(popover, anchor.widget, xoff, yoff, Gravity.NO_GRAVITY);
 	}
 
+	public void showAsDropDown(View anchor) {
+		showAsDropDown(anchor, 0, 0);
+	}
+
 	public void showAtLocation(View parent, int gravity, int x, int y) {
 		native_showAsDropDown(popover, parent.widget, x, y, gravity);
 	}
@@ -133,7 +141,8 @@ public class PopupWindow {
 	public void setAnimationStyle(int animationStyle) {}
 
 	public void setTouchModal(boolean touchModal) {
-		native_setTouchModal(popover, touchModal);
+		this.touchModal = touchModal;
+		native_setTouchModal(popover, focusable || touchModal);
 	}
 
 	public void setElevation(float elevation) {}
@@ -186,18 +195,38 @@ public class PopupWindow {
 
 	public void setSoftInputMode(int mode) {}
 
+	public void setOnDismissListener(OnDismissListener listener) {
+		onDismissListener = listener;
+	}
+
+	@Export
+	private void performDismiss() {
+		if (onDismissListener != null)
+			onDismissListener.onDismiss();
+	}
+
+	@Override
+	protected void finalize() throws Throwable {
+		try {
+			native_destructor(popover);
+		} finally {
+			super.finalize();
+		}
+	}
+
 	protected native long native_constructor();
 	protected native void native_setContentView(long widget, long contentView);
 	protected native void native_showAsDropDown(long widget, long anchor, int xoff, int yoff, int gravity);
 	protected native boolean native_isShowing(long widget);
 	protected native void native_setTouchable(long widget, boolean touchable);
 	protected native void native_setTouchModal(long widget, boolean touchable);
+	protected native void native_setOutsideTouchable(long widget, boolean touchable);
 	protected native void native_dismiss(long widget);
 	protected native void native_update(long widget, long anchor, int xoff, int yoff, int width, int height);
-	public native void setOnDismissListener(OnDismissListener listener);
 	public native void native_setWidth(long widget, int width);
 	public native void native_setHeight(long widget, int height);
 	public native int native_getWidth(long widget);
 	public native int native_getHeight(long widget);
 	public native boolean native_isTouchable(long widget);
+	protected native void native_destructor(long widget);
 }

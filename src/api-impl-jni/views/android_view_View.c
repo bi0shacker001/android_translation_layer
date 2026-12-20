@@ -47,11 +47,10 @@ GPtrArray *pointer_indices = NULL;
 
 gpointer canceled_event = NULL;
 WrapperWidget *cancel_triggerer = NULL;
-int canceled_action = 0;
 
 static struct pointer pointers[MAX_POINTERS] = {};
 
-extern GdkEvent *synthetic_propagation_failed;
+static GdkEvent *synthetic_propagation_failed = NULL;
 
 /** JavaWidget:
  * Minimal gtk widget class which does nothing.
@@ -84,13 +83,10 @@ bool view_dispatch_motionevent(JNIEnv *env, WrapperWidget *wrapper, GtkPropagati
 	int ret;
 
 	jobject this = wrapper->jobj;
-	bool is_synthetic = event == motion_event;
 
 	if (cancel_triggerer == wrapper) { // cancel done
 		canceled_event = NULL;
 		cancel_triggerer = NULL;
-		if (is_synthetic)
-			_SET_INT_FIELD(motion_event, "action", canceled_action);
 	}
 
 	if (wrapper->custom_dispatch_touch) {
@@ -116,14 +112,10 @@ bool view_dispatch_motionevent(JNIEnv *env, WrapperWidget *wrapper, GtkPropagati
 			// store the event that was canceled and let it propagate to the child widgets
 			canceled_event = event;
 			cancel_triggerer = wrapper;
-			if (is_synthetic) {
-				canceled_action = _GET_INT_FIELD(motion_event, "action");
-				_SET_INT_FIELD(motion_event, "action", ACTION_CANCEL);
-			}
 		}
 		ret = false;
 	} else {
-		ret = J__View__onTouchEventInternal(env, this, motion_event, (jboolean)is_synthetic);
+		ret = J__View__onTouchEventInternal(env, this, motion_event);
 	}
 
 	if ((*env)->ExceptionCheck(env))
@@ -512,7 +504,7 @@ JNIEXPORT jint JNICALL Java_android_view_View_getHeight(JNIEnv *env, jobject thi
 
 #define MATCH_PARENT              (-1)
 
-JNIEXPORT void JNICALL Java_android_view_View_native_1setLayoutParams(JNIEnv *env, jobject this, jlong widget_ptr, jint width, jint height, jint gravity, jfloat weight,
+JNIEXPORT void JNICALL Java_android_view_View_native_1setLayoutParams(JNIEnv *env, jobject this, jlong widget_ptr, jint width, jint height,
                                                                       jint leftMargin, jint topMargin, jint rightMargin, jint bottomMargin)
 {
 	GtkWidget *widget = gtk_widget_get_parent(GTK_WIDGET(_PTR(widget_ptr)));
@@ -522,41 +514,11 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1setLayoutParams(JNIEnv *en
 	gboolean hexpand = FALSE;
 	gboolean vexpand = FALSE;
 
-	if (gravity != -1) {
-		if (gravity & GRAVITY_BOTTOM)
-			valign = GTK_ALIGN_END;
-		else if (gravity & GRAVITY_TOP)
-			valign = GTK_ALIGN_START;
-		else
-			valign = GTK_ALIGN_FILL;
-
-		if (gravity & GRAVITY_RIGHT)
-			halign = GTK_ALIGN_END;
-		else if (gravity & GRAVITY_LEFT)
-			halign = GTK_ALIGN_START;
-		else
-			halign = GTK_ALIGN_FILL;
-
-		if (gravity == GRAVITY_CENTER) {
-			valign = GTK_ALIGN_CENTER; // GTK_ALIGN_CENTER doesn't seem to be the right one?
-			halign = GTK_ALIGN_CENTER; // ditto (GTK_ALIGN_CENTER)
-			hexpand = TRUE;            // haxx or not?
-			vexpand = TRUE;            // seems to be the deciding factor for whether to expand, guess I should try on android
-		}
-	}
-
-	if (weight > 0.f) {
-		hexpand = TRUE;
-		vexpand = TRUE;
-	}
-
 	if (width == MATCH_PARENT) {
 		hexpand = true;
-		halign = GTK_ALIGN_FILL;
 	}
 	if (height == MATCH_PARENT) {
 		vexpand = true;
-		valign = GTK_ALIGN_FILL;
 	}
 
 	gtk_widget_set_hexpand(widget, hexpand);
@@ -617,8 +579,8 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1setVisibility(JNIEnv *env,
 
 	atl_safe_gtk_widget_set_visible(wrapper, visibility != android_view_View_GONE);
 	gtk_widget_set_opacity(wrapper, (visibility != android_view_View_INVISIBLE) * alpha);
-	if (!JAVA_IS_WIDGET(widget))
-		gtk_widget_set_sensitive(wrapper, sensitive && visibility != android_view_View_INVISIBLE && alpha != 0.0f);
+	// visible Java widgets always need to be sensitive, because GTKs sensitivity applies recursively to all child widgets unlike setEnabled() on AOSP
+	gtk_widget_set_sensitive(wrapper, (sensitive || JAVA_IS_WIDGET(widget)) && visibility != android_view_View_INVISIBLE && alpha != 0.0f);
 }
 
 JNIEXPORT jlong JNICALL Java_android_view_View_native_1constructor(JNIEnv *env, jobject this, jobject context, jobject attrs)
@@ -985,6 +947,16 @@ JNIEXPORT void JNICALL Java_android_view_View_nativeRequestFocus(JNIEnv *env, jo
 		gtk_widget_grab_focus(wrapper);
 }
 
+JNIEXPORT jboolean JNICALL Java_android_view_View_nativeHasFocus(JNIEnv *env, jclass class, jlong widget_ptr)
+{
+	GtkWidget *wrapper = gtk_widget_get_parent(GTK_WIDGET(_PTR(widget_ptr)));
+	GtkRoot *root = gtk_widget_get_root(wrapper);
+	if (!root)
+		return FALSE;
+	GtkWidget *focus = gtk_root_get_focus(root);
+	return focus && (focus == wrapper || gtk_widget_is_ancestor(focus, wrapper));
+}
+
 JNIEXPORT jboolean JNICALL Java_android_view_View_nativeIsFocused(JNIEnv *env, jobject this, jlong widget_ptr)
 {
 	GtkWidget *widget = GTK_WIDGET(_PTR(widget_ptr));
@@ -1031,4 +1003,17 @@ JNIEXPORT void JNICALL Java_android_view_View_getWindowVisibleDisplayFrame(JNIEn
 	_SET_INT_FIELD(rect, "top", 0);
 	_SET_INT_FIELD(rect, "right", width);
 	_SET_INT_FIELD(rect, "bottom", height);
+}
+
+JNIEXPORT jboolean JNICALL Java_android_view_View_native_1gtkEventPropagation(JNIEnv *env, jobject this)
+{
+	synthetic_propagation_failed = GINT_TO_POINTER(1);
+	return true;
+}
+
+JNIEXPORT void JNICALL Java_android_view_View_native_1registerTouchEventPropagation(JNIEnv *env, jobject this, jlong widget_ptr)
+{
+	GtkWidget *wrapper = gtk_widget_get_parent(GTK_WIDGET(_PTR(widget_ptr)));
+	WRAPPER_WIDGET(wrapper)->custom_dispatch_touch = TRUE;
+	_setOnTouchListener(env, this, wrapper);
 }

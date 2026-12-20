@@ -64,11 +64,10 @@ JNIEXPORT jint JNICALL Java_android_content_res_AssetManager_openAssetFd(JNIEnv 
 	struct Asset *asset = AssetManager_openNonAsset(asset_manager, file_name, mode);
 	android_log_printf(ANDROID_LOG_VERBOSE, "[" __FILE__ "]", "AssetManager_openAssetFd(%p, %s, %d, ...)\n", asset_manager, file_name, mode);
 
-	/* a missing file must reach Java as a negative fd, which openFd turns into
-	 * FileNotFoundException; apps such as SDL2 call openFd first and fall back
-	 * to open() when it throws */
-	if (!asset)
+	if (asset == NULL) {
+		(*env)->ThrowNew(env, (*env)->FindClass(env, "java/io/FileNotFoundException"), file_name);
 		return -1;
+	}
 
 	fd = Asset_openFileDescriptor(asset, &offset, &size);
 	if (fd < 0) {
@@ -130,7 +129,7 @@ JNIEXPORT jlong JNICALL Java_android_content_res_AssetManager_seekAsset(JNIEnv *
 	AM_SCOPEDLOCK(asset_manager)
 
 	struct Asset *asset = _PTR(_asset);
-	return Asset_seek(asset, offset, whence);
+	return Asset_seek(asset, offset, whence > 0 ? SEEK_END : (whence < 0 ? SEEK_SET : SEEK_CUR));
 }
 
 JNIEXPORT void JNICALL Java_android_content_res_AssetManager_destroyAsset(JNIEnv *env, jobject this, jlong _asset)

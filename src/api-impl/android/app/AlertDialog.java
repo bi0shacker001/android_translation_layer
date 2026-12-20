@@ -9,10 +9,12 @@ import android.widget.Button;
 public class AlertDialog extends Dialog implements DialogInterface {
 
 	private Button[] buttons;
+	private View view;
 
 	private native void nativeConstruct(long ptr, long button_positive, long button_negative, long button_neutral);
 	private native void nativeSetMessage(long ptr, String message);
 	private native void nativeSetItems(long ptr, String[] items, DialogInterface.OnClickListener listener);
+	private native void nativeSetView(long ptr, long widget);
 
 	public AlertDialog(Context context) {
 		this(context, 0);
@@ -31,7 +33,7 @@ public class AlertDialog extends Dialog implements DialogInterface {
 
 	public void setMessage(CharSequence message) {
 		System.out.println("AlertDialog setMessage called with: '" + message + "'");
-		nativeSetMessage(nativePtr, String.valueOf(message));
+		nativeSetMessage(nativePtr, message != null ? String.valueOf(message) : null);
 	}
 
 	public void setButton(int whichButton, CharSequence text, OnClickListener listener) {
@@ -44,7 +46,7 @@ public class AlertDialog extends Dialog implements DialogInterface {
 				dismiss();
 			}
 		});
-		button.setVisibility(View.VISIBLE);
+		button.setVisibility(text == null ? View.GONE : View.VISIBLE);
 	}
 
 	public Button getButton(int whichButton) {
@@ -53,7 +55,8 @@ public class AlertDialog extends Dialog implements DialogInterface {
 	}
 
 	public void setView(View view) {
-		setContentView(view);
+		this.view = view;
+		nativeSetView(nativePtr, view.widget);
 	}
 
 	public static class Builder {
@@ -127,6 +130,7 @@ public class AlertDialog extends Dialog implements DialogInterface {
 		}
 
 		public AlertDialog.Builder setView(View view) {
+			dialog.setView(view);
 			return this;
 		}
 

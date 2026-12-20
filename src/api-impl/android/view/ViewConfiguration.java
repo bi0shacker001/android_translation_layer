@@ -60,7 +60,7 @@ public class ViewConfiguration {
 	}
 
 	public float getScaledVerticalScrollFactor() {
-		return 1;
+		return 64; // matching android.R.attr.listPreferredItemHeight which androidx uses as scroll factor when sdk_int < 26
 	}
 
 	public static int getScrollBarFadeDuration() {
@@ -81,5 +81,9 @@ public class ViewConfiguration {
 
 	public static int getKeyRepeatDelay() {
 		return 100;
+	}
+
+	public int getScaledEdgeSlop() {
+		return 8;
 	}
 }

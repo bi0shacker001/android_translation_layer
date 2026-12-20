@@ -57,6 +57,14 @@ JNIEXPORT void JNICALL Java_android_widget_PopupWindow_native_1setTouchModal
 
 /*
  * Class:     android_widget_PopupWindow
+ * Method:    native_setOutsideTouchable
+ * Signature: (JZ)V
+ */
+JNIEXPORT void JNICALL Java_android_widget_PopupWindow_native_1setOutsideTouchable
+  (JNIEnv *, jobject, jlong, jboolean);
+
+/*
+ * Class:     android_widget_PopupWindow
  * Method:    native_dismiss
  * Signature: (J)V
  */
@@ -70,14 +78,6 @@ JNIEXPORT void JNICALL Java_android_widget_PopupWindow_native_1dismiss
  */
 JNIEXPORT void JNICALL Java_android_widget_PopupWindow_native_1update
   (JNIEnv *, jobject, jlong, jlong, jint, jint, jint, jint);
-
-/*
- * Class:     android_widget_PopupWindow
- * Method:    setOnDismissListener
- * Signature: (Landroid/widget/PopupWindow/OnDismissListener;)V
- */
-JNIEXPORT void JNICALL Java_android_widget_PopupWindow_setOnDismissListener
-  (JNIEnv *, jobject, jobject);
 
 /*
  * Class:     android_widget_PopupWindow
@@ -117,6 +117,14 @@ JNIEXPORT jint JNICALL Java_android_widget_PopupWindow_native_1getHeight
  * Signature: (J)Z
  */
 JNIEXPORT jboolean JNICALL Java_android_widget_PopupWindow_native_1isTouchable
+  (JNIEnv *, jobject, jlong);
+
+/*
+ * Class:     android_widget_PopupWindow
+ * Method:    native_destructor
+ * Signature: (J)V
+ */
+JNIEXPORT void JNICALL Java_android_widget_PopupWindow_native_1destructor
   (JNIEnv *, jobject, jlong);
 
 #ifdef __cplusplus

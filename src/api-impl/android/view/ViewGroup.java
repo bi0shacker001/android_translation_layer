@@ -130,20 +130,97 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 		}
 	}
 
-	/* We never call this ourselves */
+	private View touchTarget;
+	private boolean intercepting_touch = false;
+
+	private boolean isTouchPointInView(float x, float y, View child) {
+		if (child.getVisibility() != View.VISIBLE)
+			return false;
+		float localX = x + getScrollX() - child.getLeft() - child.getTranslationX();
+		float localY = y + getScrollY() - child.getTop() - child.getTranslationY();
+		return localX >= 0 && localX <= child.getWidth() && localY >= 0 && localY <= child.getHeight();
+	}
+
+	private boolean dispatchTransformedTouchEvent(MotionEvent event, boolean cancel, View child) {
+		int oldAction = event.getAction();
+		if (cancel)
+			event.setAction(MotionEvent.ACTION_CANCEL);
+
+		float offsetX = getScrollX() - child.getLeft() - child.getTranslationX();
+		float offsetY = getScrollY() - child.getTop() - child.getTranslationY();
+		event.offsetLocation(offsetX, offsetY);
+		boolean handled = child.dispatchTouchEvent(event);
+		event.offsetLocation(-offsetX, -offsetY);
+
+		if (cancel)
+			event.setAction(oldAction);
+		return handled;
+	}
+
 	@Export
 	@Override
 	public boolean dispatchTouchEvent(MotionEvent event) {
-		return native_dispatchTouchEvent(widget, event, event.getX(), event.getY());
+		int action = event.getActionMasked();
+		if (action == MotionEvent.ACTION_DOWN) {
+			if (touchTarget != null) {
+				dispatchTransformedTouchEvent(event, true, touchTarget);
+				touchTarget = null;
+			}
+			disallowIntercept = false;
+			intercepting_touch = false;
+		}
+
+		if (!intercepting_touch && !disallowIntercept) {
+			intercepting_touch = onInterceptTouchEvent(event);
+			if ((intercepting_touch) && touchTarget != null) {
+				dispatchTransformedTouchEvent(event, true, touchTarget);
+				touchTarget = null;
+			}
+		}
+
+		boolean handled = false;
+
+		if (!intercepting_touch && touchTarget != null) {
+			handled = dispatchTransformedTouchEvent(event, false, touchTarget);
+		} else if (!intercepting_touch && action == MotionEvent.ACTION_DOWN) {
+			// Find a child that handles the gesture, trying siblings front to back.
+			for (int i = children.size() - 1; i >= 0; i--) {
+				View child = children.get(i);
+				if (!isTouchPointInView(event.getX(), event.getY(), child))
+					continue;
+				handled = dispatchTransformedTouchEvent(event, false, child);
+				if (handled) {
+					touchTarget = child;
+					break;
+				}
+			}
+		}
+
+		if (touchTarget == null)
+			handled = super.dispatchTouchEvent(event);
+
+		if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+			touchTarget = null;
+			intercepting_touch = false;
+			disallowIntercept = false;
+		}
+
+		return handled;
 	}
 
 	protected boolean addViewInLayout(View child, int index, LayoutParams params) {
-		addViewInternal(child, index, params, true);
+		if (detachedChildren.contains(child))
+			attachViewToParent(child, index, params);
+		else
+			addViewInternal(child, index, params, true);
 		return true;
 	}
 
 	protected boolean addViewInLayout(View child, int index, LayoutParams params, boolean preventRequestLayout) {
-		addViewInternal(child, index, params, true);
+		if (detachedChildren.contains(child))
+			attachViewToParent(child, index, params);
+		else
+			addViewInternal(child, index, params, true);
 		if (!preventRequestLayout)
 			requestLayout();
 		return true;
@@ -394,17 +471,6 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 
 	public void focusableViewAvailable(View v) {}
 
-	@Override
-	public void setGravity(int gravity) {
-		super.setGravity(gravity);
-		// update children as necessary
-		for (View child : children) {
-			LayoutParams params = child.getLayoutParams();
-			if (params.gravity == -1)
-				child.setLayoutParams(params);
-		}
-	}
-
 	protected void setChildrenDrawingOrderEnabled(boolean enabled) {}
 
 	public void requestDisallowInterceptTouchEvent(boolean disallowIntercept) {
@@ -469,7 +535,52 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 
 	public void setClipChildren(boolean clipChildren) {}
 
-	protected void dispatchSetPressed(boolean pressed) {}
+	@Override
+	/* Copyright (C) 2006 The Android Open Source Project */
+	protected void drawableStateChanged() {
+		super.drawableStateChanged();
+
+		if (children == null)
+			return;
+		for (View child : children) {
+			if (child.isDuplicateParentStateEnabled()) {
+				child.refreshDrawableState();
+			}
+		}
+	}
+
+	@Override
+	/* Copyright (C) 2006 The Android Open Source Project */
+	public void dispatchSetSelected(boolean selected) {
+		if (children == null)
+			return;
+		for (View child : children)
+			child.setSelected(selected);
+	}
+
+	@Override
+	/* Copyright (C) 2006 The Android Open Source Project */
+	public void dispatchSetActivated(boolean activated) {
+		if (children == null)
+			return;
+		for (View child : children)
+			child.setActivated(activated);
+	}
+
+	@Override
+	/* Copyright (C) 2006 The Android Open Source Project */
+	protected void dispatchSetPressed(boolean pressed) {
+		if (children == null)
+			return;
+		for (View child : children) {
+			// Children that are clickable on their own should not
+			// show a pressed state when their parent view does.
+			// Clearing a pressed state always propagates.
+			if (!pressed || (!child.isClickable() && !child.isLongClickable())) {
+				child.setPressed(pressed);
+			}
+		}
+	}
 
 	@Override
 	public View findViewWithTag(Object tag) {
@@ -528,8 +639,6 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 
 		public int width = 0;
 		public int height = 0;
-		public float weight = 0;
-		public int gravity = -1;
 
 		public LayoutParams() {
 			// FIXME
@@ -540,18 +649,9 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 			this.height = height;
 		}
 
-		public LayoutParams(int width, int height, float weight) {
-			this.width = width;
-			this.height = height;
-			this.weight = weight;
-		}
-
 		public LayoutParams(Context context, AttributeSet attrs) {
 			TypedArray a = context.obtainStyledAttributes(attrs, R.styleable.ViewGroup_Layout);
 			setBaseAttributes(a, R.styleable.ViewGroup_Layout_layout_width, R.styleable.ViewGroup_Layout_layout_height);
-			a.recycle();
-			a = context.obtainStyledAttributes(attrs, new int[] {android.R.attr.layout_gravity});
-			gravity = a.getInt(0, -1);
 			a.recycle();
 		}
 
@@ -586,10 +686,6 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 
 		public MarginLayoutParams(int width, int height) {
 			super(width, height);
-		}
-
-		public MarginLayoutParams(int width, int height, float weight) {
-			super(width, height, weight);
 		}
 
 		public MarginLayoutParams(Context context, AttributeSet attributeSet) {
@@ -714,8 +810,6 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 	public boolean getClipChildren() {
 		return false;
 	}
-
-	public native boolean native_dispatchTouchEvent(long widget, MotionEvent event, double x, double y);
 
 	@Override
 	public void onDescendantInvalidated(View child, View target) {}

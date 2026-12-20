@@ -211,6 +211,16 @@ extern "C" {
 #define android_view_View_TEXT_DIRECTION_LTR 3L
 #undef android_view_View_TEXT_DIRECTION_RTL
 #define android_view_View_TEXT_DIRECTION_RTL 4L
+#undef android_view_View_PFLAG_SELECTED
+#define android_view_View_PFLAG_SELECTED 4L
+#undef android_view_View_PFLAG_DRAWABLE_STATE_DIRTY
+#define android_view_View_PFLAG_DRAWABLE_STATE_DIRTY 1024L
+#undef android_view_View_PFLAG_PRESSED
+#define android_view_View_PFLAG_PRESSED 16384L
+#undef android_view_View_PFLAG_HOVERED
+#define android_view_View_PFLAG_HOVERED 268435456L
+#undef android_view_View_PFLAG_ACTIVATED
+#define android_view_View_PFLAG_ACTIVATED 1073741824L
 /*
  * Class:     android_view_View
  * Method:    nativeSetOnTouchListener
@@ -238,10 +248,10 @@ JNIEXPORT jlong JNICALL Java_android_view_View_native_1constructor
 /*
  * Class:     android_view_View
  * Method:    native_setLayoutParams
- * Signature: (JIIIFIIII)V
+ * Signature: (JIIIIII)V
  */
 JNIEXPORT void JNICALL Java_android_view_View_native_1setLayoutParams
-  (JNIEnv *, jobject, jlong, jint, jint, jint, jfloat, jint, jint, jint, jint);
+  (JNIEnv *, jobject, jlong, jint, jint, jint, jint, jint, jint);
 
 /*
  * Class:     android_view_View
@@ -341,6 +351,22 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1drawContent
 
 /*
  * Class:     android_view_View
+ * Method:    native_gtkEventPropagation
+ * Signature: ()Z
+ */
+JNIEXPORT jboolean JNICALL Java_android_view_View_native_1gtkEventPropagation
+  (JNIEnv *, jobject);
+
+/*
+ * Class:     android_view_View
+ * Method:    native_registerTouchEventPropagation
+ * Signature: (J)V
+ */
+JNIEXPORT void JNICALL Java_android_view_View_native_1registerTouchEventPropagation
+  (JNIEnv *, jobject, jlong);
+
+/*
+ * Class:     android_view_View
  * Method:    nativeRequestFocus
  * Signature: (JI)V
  */
@@ -402,6 +428,14 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1setPadding
  */
 JNIEXPORT void JNICALL Java_android_view_View_nativeSetOnLongClickListener
   (JNIEnv *, jobject, jlong);
+
+/*
+ * Class:     android_view_View
+ * Method:    nativeHasFocus
+ * Signature: (J)Z
+ */
+JNIEXPORT jboolean JNICALL Java_android_view_View_nativeHasFocus
+  (JNIEnv *, jclass, jlong);
 
 /*
  * Class:     android_view_View
