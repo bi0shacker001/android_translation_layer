@@ -19,6 +19,11 @@ public class ConnectivityManager {
 		return new NetworkInfo(nativeGetNetworkAvailable());
 	}
 
+	public NetworkInfo getNetworkInfo(Network network) {
+		// as in getActiveNetworkInfo, a null network means there is none to report on
+		return network == null ? null : getActiveNetworkInfo();
+	}
+
 	public NetworkInfo getActiveNetworkInfo() {
 		return new NetworkInfo(nativeGetNetworkAvailable());
 	}

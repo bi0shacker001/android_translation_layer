@@ -23,6 +23,10 @@ cat > '%{buildroot}%{_bindir}/android-translation-layer' <<'WRAPPER'
 export LD_LIBRARY_PATH=/usr/lib64/onii-atl/lib:/usr/lib64/onii-atl/lib/art:/usr/lib64/onii-atl/lib/java/dex/android_translation_layer/natives
 # ART starts the compiler by the bare name "dex2oat" and cannot find it; without this every app runs
 # uncompiled and the boot image is never built.
+# --list and --uninstall are only recognised as the first argument, so they go through untouched.
+case "$1" in
+--list|--uninstall) exec /usr/lib64/onii-atl/bin/android-translation-layer "$@" ;;
+esac
 exec /usr/lib64/onii-atl/bin/android-translation-layer -X -Xcompiler:/usr/lib64/onii-atl/bin/dex2oat "$@"
 WRAPPER
 chmod 0755 '%{buildroot}%{_bindir}/android-translation-layer'
