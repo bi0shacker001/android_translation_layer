@@ -80,6 +80,6 @@ public class FragmentTransaction {
 			container.addView(fragment.view);
 		}
 		fragment.onViewCreated(fragment.view, null);
-		fragment.onActivityCreated(null);
+		activity.runAfterCreate(() -> fragment.onActivityCreated(null));
 	}
 }

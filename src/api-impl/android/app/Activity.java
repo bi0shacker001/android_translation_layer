@@ -602,6 +602,18 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, La
 	// we never put an activity into picture-in-picture, so this is always false
 	public boolean isInPictureInPictureMode() { return false; }
 
+	// fragment work that has to wait until onCreate has returned (AOSP commits transactions asynchronously;
+	// androidx's ReportFragment would otherwise advance the Lifecycle before ComponentActivity restores its state)
+	private boolean createDone;
+	private List<Runnable> pendingAfterCreate = new ArrayList<>();
+
+	void runAfterCreate(Runnable r) {
+		if (createDone)
+			r.run();
+		else
+			pendingAfterCreate.add(r);
+	}
+
 	private final List<Application.ActivityLifecycleCallbacks> lifecycleCallbacks = new ArrayList<>();
 
 	public void registerActivityLifecycleCallbacks(Application.ActivityLifecycleCallbacks callback) {
@@ -619,6 +631,11 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, La
 	/* called from native code around the lifecycle methods, like the ones in AOSP's Activity */
 	@Export
 	private void dispatchActivityPostCreated() {
+		createDone = true;
+		List<Runnable> pending = pendingAfterCreate;
+		pendingAfterCreate = new ArrayList<>();
+		for (Runnable r : pending)
+			r.run();
 		for (Application.ActivityLifecycleCallbacks callback : getLifecycleCallbacks())
 			callback.onActivityPostCreated(this, null);
 	}
