@@ -19,6 +19,11 @@ public abstract class PreferenceFragment extends Fragment {
 		return preferenceManager;
 	}
 
+	public void setPreferenceScreen(PreferenceScreen screen) {
+		preferenceScreen = screen;
+		bindPreferences();
+	}
+
 	public PreferenceScreen getPreferenceScreen() {
 		return preferenceScreen;
 	}

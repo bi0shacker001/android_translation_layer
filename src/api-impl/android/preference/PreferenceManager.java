@@ -48,6 +48,12 @@ public class PreferenceManager {
 		return sharedPreferences;
 	}
 
+	public PreferenceScreen createPreferenceScreen(Context context) {
+		PreferenceScreen screen = new PreferenceScreen(context, null);
+		screen.onAttachedToHierarchy(this);
+		return screen;
+	}
+
 	public Context getContext() {
 		return context;
 	}
