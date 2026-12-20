@@ -369,6 +369,20 @@ public class TextView extends View {
 
 	public void setHighlightColor(int color) {}
 
+	private Drawable textCursorDrawable;
+
+	public Drawable getTextCursorDrawable() {
+		return textCursorDrawable;
+	}
+
+	public void setTextCursorDrawable(Drawable cursor) {
+		textCursorDrawable = cursor;
+	}
+
+	public void setTextCursorDrawable(int resId) {
+		textCursorDrawable = resId != 0 ? getContext().getDrawable(resId) : null;
+	}
+
 	public Editable getEditableText() {
 		return new SpannableStringBuilder(getText());
 	}

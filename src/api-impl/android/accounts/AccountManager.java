@@ -13,6 +13,13 @@ public class AccountManager {
 		return new Account[0];
 	}
 
+	public void addOnAccountsUpdatedListener(OnAccountsUpdateListener listener, android.os.Handler handler, boolean updateImmediately) {
+		if (updateImmediately && listener != null)
+			listener.onAccountsUpdated(getAccounts());
+	}
+
+	public void removeOnAccountsUpdatedListener(OnAccountsUpdateListener listener) {}
+
 	public Account[] getAccounts() {
 		return new Account[0];
 	}

@@ -337,15 +337,16 @@ public class PopupMenu {
 		}
 
 		@Override
-		public void clearHeader() {
-			// TODO Auto-generated method stub
-			throw new UnsupportedOperationException("Unimplemented method 'clearHeader'");
-		}
+		public void clearHeader() {}
 
 		@Override
 		public SubMenu setIcon(Drawable icon) {
-			// TODO Auto-generated method stub
-			throw new UnsupportedOperationException("Unimplemented method 'setIcon'");
+			return this;
+		}
+
+		@Override
+		public SubMenu setIcon(int iconRes) {
+			return this;
 		}
 	}
 

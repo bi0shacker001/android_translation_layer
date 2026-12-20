@@ -178,6 +178,28 @@ public class Window {
 
 	public void setEnterTransition(Transition transition) {}
 
+	public void setExitTransition(Transition transition) {}
+
+	public void setReenterTransition(Transition transition) {}
+
+	public Transition getExitTransition() {
+		return null;
+	}
+
+	public Transition getReturnTransition() {
+		return null;
+	}
+
+	public Transition getReenterTransition() {
+		return null;
+	}
+
+	public void setAllowEnterTransitionOverlap(boolean allow) {}
+
+	public void setAllowReturnTransitionOverlap(boolean allow) {}
+
+	public void setTransitionBackgroundFadeDuration(long fadeDurationMillis) {}
+
 	public void setGravity(int gravity) {}
 
 	public void setDecorFitsSystemWindows(boolean fits) {}

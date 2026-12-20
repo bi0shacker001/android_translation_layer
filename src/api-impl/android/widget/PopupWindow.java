@@ -12,6 +12,15 @@ import android.view.View;
 public class PopupWindow {
 
 	int input_method_mode = 0;
+	private boolean attachedInDecor = true;
+
+	public void setAttachedInDecor(boolean enabled) {
+		attachedInDecor = enabled;
+	}
+
+	public boolean isAttachedInDecor() {
+		return attachedInDecor;
+	}
 
 	public PopupWindow(Context context, AttributeSet attrs, int defStyleAttr, int defStyleRes) {
 		popover = native_constructor();
