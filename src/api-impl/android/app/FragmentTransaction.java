@@ -66,7 +66,7 @@ public class FragmentTransaction {
 		}
 	}
 
-	private void addFragment(int containerViewId, Fragment fragment) {
+	private void addFragment(int containerViewId, final Fragment fragment) {
 		fragment.activity = activity;
 		fragment.containerViewId = containerViewId;
 		if (!activity.fragments.contains(fragment))
@@ -80,6 +80,10 @@ public class FragmentTransaction {
 			container.addView(fragment.view);
 		}
 		fragment.onViewCreated(fragment.view, null);
-		activity.runAfterCreate(() -> fragment.onActivityCreated(null));
+		activity.runAfterCreate(new Runnable() {
+			public void run() {
+				fragment.onActivityCreated(null);
+			}
+		});
 	}
 }
