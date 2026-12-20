@@ -32,6 +32,7 @@ makedepends="
 	meson
 	openjdk17-jdk
 	openxr-dev
+	speech-dispatcher-dev
 	vulkan-loader-dev
 	webkit2gtk-6.0-dev
 	"

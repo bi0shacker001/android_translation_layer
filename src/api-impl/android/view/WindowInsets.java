@@ -13,6 +13,15 @@ public class WindowInsets {
 
 	public WindowInsets(WindowInsets windowInsets) {}
 
+	// There are no system bars to inset by, so insetting changes nothing.
+	public WindowInsets inset(int left, int top, int right, int bottom) {
+		return this;
+	}
+
+	public WindowInsets inset(Insets insets) {
+		return this;
+	}
+
 	public WindowInsets consumeStableInsets() {
 		return this;
 	}

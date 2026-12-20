@@ -630,7 +630,15 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 
 	public boolean getClipToPadding() { return false; }
 
-	public boolean isTransitionGroup() { return false; }
+	private boolean transitionGroup = false;
+
+	public boolean isTransitionGroup() {
+		return transitionGroup;
+	}
+
+	public void setTransitionGroup(boolean isTransitionGroup) {
+		transitionGroup = isTransitionGroup;
+	}
 
 	public static class LayoutParams {
 		public static final int FILL_PARENT = -1;
