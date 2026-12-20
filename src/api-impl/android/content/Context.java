@@ -563,6 +563,19 @@ public abstract class Context {
 		return registerReceiver(receiver, filter);
 	}
 
+	public static final int RECEIVER_VISIBLE_TO_INSTANT_APPS = 0x1;
+	public static final int RECEIVER_EXPORTED = 0x2;
+	public static final int RECEIVER_NOT_EXPORTED = 0x4;
+
+	// Android 13 flag variants. Every receiver is in-process here, so the flags change nothing.
+	public Intent registerReceiver(BroadcastReceiver receiver, IntentFilter filter, int flags) {
+		return registerReceiver(receiver, filter);
+	}
+
+	public Intent registerReceiver(BroadcastReceiver receiver, IntentFilter filter, String broadcastPermission, Handler scheduler, int flags) {
+		return registerReceiver(receiver, filter, broadcastPermission, scheduler);
+	}
+
 	public String[] fileList() {
 		return new String[0];
 	}

@@ -568,10 +568,7 @@ public final class ViewTreeObserver {
 		}
 
 		mOnPreDrawListeners.add(listener);
-
-		// FIXME haxx
-
-		listener.onPreDraw();
+		// Android only stores the listener here; the native draw code calls it through dispatchOnPreDraw().
 	}
 
 	/**
