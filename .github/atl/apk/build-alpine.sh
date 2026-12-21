@@ -23,7 +23,9 @@ export ATL_PKGVER="0_git$date" ATL_REVISION="${revision:0:12}"
 git -c safe.directory="$root" -C "$root" archive --format=tar.gz --prefix="onii-atl-$ATL_PKGVER/" \
   -o "$work/onii-atl/onii-atl-$ATL_PKGVER.tar.gz" HEAD
 chown -R builder:builder /home/builder
-su builder -c "abuild-keygen -a -n -q"
+# HOME is set explicitly so the signing key lands in the builder user's home on every Alpine release (edge did not find it).
+su builder -c "HOME=/home/builder abuild-keygen -a -n -q"
+ls -la /home/builder/.abuild
 cp /home/builder/.abuild/*.rsa.pub /etc/apk/keys/
 echo "$repo/work" >> /etc/apk/repositories
 mkdir -p "$repo/work/$arch"
@@ -33,7 +35,7 @@ apk update -q || true   # abuild installs build deps from the cached index
 build_one() {
   local dir=$1
   echo "::group::abuild $dir"
-  su builder -c "cd $work/$dir && ATL_PKGVER=$ATL_PKGVER ATL_REVISION=$ATL_REVISION abuild checksum && ATL_PKGVER=$ATL_PKGVER ATL_REVISION=$ATL_REVISION abuild -r -P $repo"
+  su builder -c "export HOME=/home/builder && cd $work/$dir && ATL_PKGVER=$ATL_PKGVER ATL_REVISION=$ATL_REVISION abuild checksum && ATL_PKGVER=$ATL_PKGVER ATL_REVISION=$ATL_REVISION abuild -r -P $repo"
   echo "::endgroup::"
   apk update -q
 }
