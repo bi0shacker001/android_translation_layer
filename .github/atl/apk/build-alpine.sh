@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Disposable alpine:3.23 CI container only. Builds ATL's dependencies from the
+# Disposable Alpine CI container only (3.23 or edge). Builds ATL's dependencies from the
 # vendored aports APKBUILDs (Alpine ships them only in edge/testing) and onii-atl
 # from the checked-out commit, into a local repository signed with a throwaway key.
 # Output: out/<arch>/*.apk, APKINDEX.tar.gz and the throwaway public key.

@@ -1,0 +1,93 @@
+name: ATL Alpine edge build
+# Tracker #1007 (OnePlus 6T design): postmarketOS edge needs onii-atl built against Alpine edge, because apk
+# resolves library versions and a 3.23 build can be unsatisfiable there. This is a separate workflow so an edge
+# failure (edge moves daily) never blocks the Fedora and Alpine 3.23 results that Lavender's gate reads.
+on:
+  push:
+    branches: [develop, unstable, "ci/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: atl-alpine-edge-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build atl-probe and fetch pinned test apps
+        run: bash .github/atl/tests/build-fixtures.sh fixtures
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: atl-test-fixtures
+          path: fixtures/
+          if-no-files-found: error
+
+  alpine-edge:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+          - arch: x86_64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build dependencies and onii-atl in alpine:edge
+        run: docker run --rm -v "$PWD:/w" -w /w alpine:edge sh -c 'apk add --no-cache bash git && bash .github/atl/apk/build-alpine.sh'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: atl-alpine-edge-${{ matrix.arch }}-apk
+          path: out/
+          if-no-files-found: error
+
+  compat-alpine-edge:
+    needs: [alpine-edge, fixtures]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+          - arch: x86_64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: atl-alpine-edge-${{ matrix.arch }}-apk
+          path: apkrepo
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: atl-test-fixtures
+          path: fixtures
+      - name: Headless compatibility check in alpine:edge
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w -e ATL_ALPINE_RELEASE=edge -e GITHUB_STEP_SUMMARY=/w/summary.md alpine:edge \
+            sh -c 'apk add --no-cache bash && bash .github/atl/tests/run-alpine.sh /w/apkrepo /w/fixtures /w/evidence'
+      - name: Summary
+        if: always()
+        run: test -f summary.md && cat summary.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: atl-compat-alpineedge-${{ matrix.arch }}
+          path: evidence/
+          retention-days: 90
