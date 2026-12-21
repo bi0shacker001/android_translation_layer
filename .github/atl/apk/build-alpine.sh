@@ -25,8 +25,11 @@ git -c safe.directory="$root" -C "$root" archive --format=tar.gz --prefix="onii-
 chown -R builder:builder /home/builder
 # HOME is set explicitly so the signing key lands in the builder user's home on every Alpine release (edge did not find it).
 su builder -c "HOME=/home/builder abuild-keygen -a -n -q"
-ls -la /home/builder/.abuild
-cp /home/builder/.abuild/*.rsa.pub /etc/apk/keys/
+# Newer abuild keeps its keys under ~/.config/abuild instead of ~/.abuild, so look for the key.
+pub=$(find /home/builder -name '*.rsa.pub' | head -1)
+test -n "$pub" || { echo "no signing key was generated" >&2; find /home/builder -maxdepth 3 >&2; exit 1; }
+keydir=$(dirname "$pub")
+cp "$keydir"/*.rsa.pub /etc/apk/keys/
 echo "$repo/work" >> /etc/apk/repositories
 mkdir -p "$repo/work/$arch"
 chown -R builder:builder "$repo"
@@ -50,6 +53,6 @@ build_one onii-atl
 
 mkdir -p "$root/out"
 cp -r "$repo/work/$arch" "$root/out/"
-cp /home/builder/.abuild/*.rsa.pub "$root/out/$arch/"
+cp "$keydir"/*.rsa.pub "$root/out/$arch/"
 printf '%s\n' "$revision" > "$root/out/source-revision.txt"
 ls -la "$root/out/$arch"
