@@ -13,6 +13,17 @@ public class ConnectivityManager {
 
 		@Export
 		public void onLost(Network network) {}
+
+		// called from native code: apps dereference the Network (getClass, hashCode, ...), so never pass null
+		@Export
+		public void dispatchAvailable() {
+			onAvailable(new Network());
+		}
+
+		@Export
+		public void dispatchLost() {
+			onLost(new Network());
+		}
 	}
 
 	public NetworkInfo getNetworkInfo(int networkType) {

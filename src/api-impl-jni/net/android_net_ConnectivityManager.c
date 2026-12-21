@@ -19,9 +19,9 @@ static void on_network_changed(GNetworkMonitor *self, gboolean network_available
 {
 	JNIEnv *env = get_jni_env();
 	if (network_available) {
-		J__ConnectivityManager__NetworkCallback__onAvailable(env, callback, NULL);
+		J__ConnectivityManager__NetworkCallback__dispatchAvailable(env, callback);
 	} else {
-		J__ConnectivityManager__NetworkCallback__onLost(env, callback, NULL);
+		J__ConnectivityManager__NetworkCallback__dispatchLost(env, callback);
 	}
 	if ((*env)->ExceptionCheck(env))
 		(*env)->ExceptionDescribe(env);
