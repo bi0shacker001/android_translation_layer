@@ -28,6 +28,7 @@ makedepends="
 	java-common
 	libandroidfw-dev
 	libgudev-dev
+	libmanette-dev
 	libportal-dev
 	libsecret-dev
 	meson
@@ -35,6 +36,7 @@ makedepends="
 	qt6-qtbase-dev
 	qt6-qtdeclarative-dev
 	openxr-dev
+	pipewire-dev
 	speech-dispatcher-dev
 	vulkan-loader-dev
 	webkit2gtk-6.0-dev

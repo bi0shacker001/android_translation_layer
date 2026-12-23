@@ -148,7 +148,7 @@ class Run:
                     p.wait()
         with open(log_path, errors='replace') as f:
             text = f.read()
-        return {'alive': alive, 'code': p.returncode, 'windows': len(wins), 'screen': screen,
+        return {'alive': alive, 'code': p.returncode, 'windows': len(wins), 'app_ids': [w.get('app_id') for w in wins], 'screen': screen,
                 'problem': problem, 'reached': reached, 'log': text}
 
     @staticmethod
@@ -286,6 +286,134 @@ class Run:
         code, out, err = self.cli(['--inspect', bogus])
         self.row('t1.inspect_rejects_non_apk', 'pass' if code != 0 and not out.strip() else 'fail',
                  f'exit {code}' + (f', stdout: {out[:80]}' if out.strip() else ''))
+
+    def t1_bundle(self):
+        """App bundles (tracker #1019, P15): an XAPK is inspected, installed with its split and OBB, run, removed."""
+        xapk = f'{self.fixtures_dir}/atl-probe-bundle.xapk'
+        pkg = PROBE_PKG + '.bundle'
+        if not os.path.isfile(xapk):
+            self.row('t1.bundle_fixture', 'fail', 'atl-probe-bundle.xapk not built')
+            return
+        code, out, err = self.cli(['--inspect', xapk])
+        try:
+            info = json.loads(out)
+        except Exception:
+            info = None
+        b = (info or {}).get('bundle') or {}
+        ok = (code == 0 and info and info.get('packageName') == pkg and b.get('kind') == 'xapk'
+              and b.get('splits') == ['config.en.apk'] and b.get('dropped') == ['config.mips64.apk']
+              and b.get('obb') == [f'main.1.{pkg}.obb'] and info.get('cannotRun') is None)
+        self.row('t1.bundle_inspect', 'pass' if ok else 'fail',
+                 f"splits {b.get('splits')}, dropped {b.get('dropped')}, obb {b.get('obb')}" if info
+                 else f'exit {code}: {self.tail(out + err)}')
+        installed = f'{self.data}/_installed_apks_'
+        obb = f'{self.data}/{pkg}_/Android/obb/{pkg}/main.1.{pkg}.obb'
+        code, out, err = self.cli(['--install-internal', xapk])
+        splits = sorted(os.listdir(f'{installed}/{pkg}.splits')) if os.path.isdir(f'{installed}/{pkg}.splits') else []
+        ok = code == 0 and os.path.isfile(f'{installed}/{pkg}.apk') and splits == ['config.en.apk'] and os.path.isfile(obb)
+        self.row('t1.bundle_install', 'pass' if ok else 'fail',
+                 f'{pkg}.apk, splits {splits}, OBB placed' if ok
+                 else f'exit {code} splits={splits} obb={os.path.isfile(obb)}: {self.tail(out + err)}')
+        if not ok:
+            print('::group::t1.bundle_install output', flush=True)
+            print((out + err)[-4000:], flush=True)
+            print('::endgroup::', flush=True)
+            return
+        seen = self.launch('bundle-run', f'{installed}/{pkg}.apk', PROBE_ACTIVITY, 120, until='ATLPROBE DONE')
+        lines = {m.group(1): (m.group(2), m.group(3).strip())
+                 for m in re.finditer(r'ATLPROBE (\S+) (PASS|FAIL|SKIP|INFO) ?([^\n]*)', seen['log'])}
+        for cid in ('bundle_split_asset', 'bundle_obb'):
+            st, detail = lines.get(cid, ('FAIL', 'not reported; ' + self.tail(seen['log'])))
+            self.row(f't1.{cid}', st.lower(), detail, seen['screen'])
+        code, out, err = self.cli(['--uninstall', pkg])
+        ok = code == 0 and not os.path.exists(f'{installed}/{pkg}.apk') and not os.path.exists(f'{installed}/{pkg}.splits')
+        self.row('t1.bundle_uninstall', 'pass' if ok else 'fail',
+                 'APK and splits removed' if ok else f'exit {code}: {self.tail(out + err)}')
+
+    def t1_profiles(self):
+        """Android profiles (tracker #1019 P1, doc/Profiles.md): the same app in personal and in a
+        second profile, with separate data, its own window id and menu entry, and the refusals."""
+        work = f'{self.data}/profiles/work'
+        os.makedirs(work, exist_ok=True)
+        os.makedirs(f'{self.data}/_profiles_', exist_ok=True)
+
+        def record(pid, user, kind, state):
+            with open(f'{self.data}/_profiles_/{pid}.json', 'w') as f:
+                json.dump({'version': 1, 'id': pid, 'userId': user, 'name': pid.capitalize(), 'kind': kind,
+                           'color': '#2e7d32', 'securityProfile': 'strict', 'state': state,
+                           'created': '2026-12-23T23:00:00Z'}, f)
+        record('work', 10, 'work', 'active')
+        probe = f'{self.fixtures_dir}/atl-probe.apk'
+        apk = f'{work}/_installed_apks_/{PROBE_PKG}.apk'
+        code, out, err = self.cli(['--profile', 'work', '--install-internal', probe])
+        ok = code == 0 and os.path.isfile(apk) and os.path.isdir(f'{work}/{PROBE_PKG}_')
+        self.row('t1.profile_install', 'pass' if ok else 'fail',
+                 'probe installed in profile work' if ok else f'exit {code}: {self.tail(out + err)}')
+
+        def listed(args):
+            code, out, err = self.cli(args + ['--list'])
+            try:
+                return code, [p['packageName'] for p in json.loads(out)]
+            except Exception:
+                return code, None
+        code_w, in_work = listed(['--profile', 'work'])
+        code_p, in_personal = listed([])
+        ok = code_w == 0 and in_work == [PROBE_PKG] and in_personal is not None and PROBE_PKG in in_personal
+        self.row('t1.profile_list', 'pass' if ok else 'fail',
+                 f'work: {in_work}; personal: {in_personal}')
+
+        # Same app, second profile: identity, window id and a data folder of its own.
+        reg = f'{work}/_registry_'
+        os.makedirs(reg, exist_ok=True)
+        with open(f'{reg}/{PROBE_PKG}.grants.json', 'w') as f:
+            json.dump({'version': 1, 'grants': {
+                'android.permission.RECORD_AUDIO': {'state': 'granted'},
+                'android.permission.CAMERA': {'state': 'denied', 'denials': 2},
+            }}, f)
+        seen = self.launch('probe-profile-work', apk if os.path.isfile(apk) else probe, PROBE_ACTIVITY, 120,
+                           until='ATLPROBE DONE', extra_env={'ATL_PROFILE': 'work'})
+        found = {m.group(1): (m.group(2), m.group(3).strip())
+                 for m in re.finditer(r'ATLPROBE (profile_\S+) (PASS|FAIL|SKIP) ?([^\n]*)', seen['log'])}
+        st, detail = found.get('profile_identity', ('FAIL', 'not reported'))
+        ok = st == 'PASS' and 'profile=work user=10 ' in detail
+        self.row('t1.profile_identity', 'pass' if ok else 'fail', detail or self.tail(seen['log']), seen['screen'])
+        want = f'{PROBE_PKG}.p_work'
+        ok = want in seen['app_ids']
+        self.row('t1.profile_window_id', 'pass' if ok else 'fail', f"window app ids {seen['app_ids']}, want {want}")
+        bad = [f'{k} {v[0]} {v[1]}' for k, v in found.items() if v[0] == 'FAIL']
+        self.row('t1.profile_probe_checks', 'pass' if found and not bad else 'fail',
+                 f'{len(found)} profile checks in profile work' if found and not bad else ('; '.join(bad) or 'none reported')[:300])
+
+        def marker(base):
+            path = f'{base}/{PROBE_PKG}_/files/profile_marker.txt'
+            return open(path).read() if os.path.isfile(path) else None
+        mw, mp = marker(work), marker(self.data)
+        ok = mw == 'work' and mp == 'personal'
+        self.row('t1.profile_data_separate', 'pass' if ok else 'fail', f'work folder marker={mw}, personal folder marker={mp}')
+
+        # Menu entry in a profile: own file name, window class, label and profile key; removed alone.
+        pkg = self.peer
+        entry = f"{self.env['XDG_DATA_HOME']}/applications/{pkg}.p_work.desktop"
+        code, out, err = self.cli(['--profile', 'work', '--install', '--no-portal', f'{self.fixtures_dir}/AdaptiveIconDemo.apk'])
+        text = open(entry).read() if os.path.isfile(entry) else ''
+        ok = (code == 0 and f'--gapplication-app-id {pkg}.p_work ' in text and ' ATL_PROFILE=work ' in text
+              and f'StartupWMClass={pkg}.p_work\n' in text and 'X-Rainbow-Android-Profile=work\n' in text
+              and re.search(r'^Name=.+ \(Work\)$', text, re.M) is not None and 'Desktop Action uninstall' not in text)
+        self.row('t1.profile_menu_entry', 'pass' if ok else 'fail',
+                 f'{os.path.basename(entry)} written' if ok else f'exit {code} entry={bool(text)}: {self.tail(out + err)} {text[:200]!r}')
+        code, out, err = self.cli(['--profile', 'work', '--uninstall', pkg])
+        personal_apk = f'{self.data}/_installed_apks_/{pkg}.apk'
+        ok = code == 0 and not os.path.exists(entry) and not os.path.exists(f'{work}/_installed_apks_/{pkg}.apk') and os.path.isfile(personal_apk)
+        self.row('t1.profile_uninstall_separate', 'pass' if ok else 'fail',
+                 'removed from work only' if ok else f'exit {code} entry={os.path.exists(entry)} personal_apk={os.path.isfile(personal_apk)}: {self.tail(out + err)}')
+
+        # Refusals: an unknown or invalid id exits 2, a paused profile exits 3 (doc/Profiles.md).
+        codes = [self.cli(['--profile', 'nosuch', '--list'])[0], self.cli(['--profile', 'Bad!', '--list'])[0]]
+        self.row('t1.profile_unknown', 'pass' if codes == [2, 2] else 'fail', f'exit codes {codes}, want [2, 2]')
+        os.makedirs(f'{self.data}/profiles/held', exist_ok=True)
+        record('held', 11, 'work', 'paused')
+        code = self.cli(['--profile', 'held', '--list'])[0]
+        self.row('t1.profile_paused', 'pass' if code == 3 else 'fail', f'exit code {code}, want 3')
 
     def t1_menu_entry(self):
         """--install --no-portal writes the menu entry and icon itself; --uninstall removes them."""
@@ -458,7 +586,7 @@ def main():
     run.start_sway()
     try:
         for step in (lambda: run.t1_install(fixtures), lambda: run.t1_inspect(fixtures), run.t2_probe, run.t2_permission_prompt,
-                     run.t1_menu_entry, run.t4_manager, run.t1_uninstall, lambda: run.t3_apps(fixtures)):
+                     run.t1_bundle, run.t1_profiles, run.t1_menu_entry, run.t4_manager, run.t1_uninstall, lambda: run.t3_apps(fixtures)):
             try:
                 step()
             except Exception as e:

@@ -1381,7 +1381,25 @@ public final class MotionEvent extends InputEvent {
 	float scroll_dx;
 	float scroll_dy;
 
+	/* joystick axis values indexed by AXIS_*, and the device id; set for game
+	 * controller events only (tracker #1019, P7). Touch keeps device id 1. */
+	float[] atlAxes;
+	int atlDeviceId = 1;
+
 	private MotionEvent() {
+	}
+
+	/** @hide ATL: a joystick ACTION_MOVE carrying every axis of one game controller */
+	public static MotionEvent atlObtainJoystick(long eventTime, int deviceId, int source, float[] axes) {
+		MotionEvent ev = obtain();
+		ev.source = source;
+		ev.action = ACTION_MOVE;
+		ev.eventTime = eventTime;
+		ev.atlAxes = axes.clone();
+		ev.atlDeviceId = deviceId;
+		ev.ids = new int[] {0};
+		ev.coords = new float[] {axes[AXIS_X], axes[AXIS_Y], axes[AXIS_X], axes[AXIS_Y]};
+		return ev;
 	}
 
 	@Export("constructor_scroll")
@@ -1430,6 +1448,8 @@ public final class MotionEvent extends InputEvent {
 		}
 		ev.mNext = null;
 		ev.prepareForReuse();
+		ev.atlAxes = null;
+		ev.atlDeviceId = 1;
 		return ev;
 	}
 
@@ -1670,6 +1690,8 @@ public final class MotionEvent extends InputEvent {
 		ev.ids = other.ids.clone();
 		ev.coords = other.coords.clone();
 		ev.eventTime = other.eventTime;
+		ev.atlAxes = other.atlAxes != null ? other.atlAxes.clone() : null;
+		ev.atlDeviceId = other.atlDeviceId;
 
 		return ev;
 	}
@@ -1735,7 +1757,7 @@ public final class MotionEvent extends InputEvent {
 	 */
 	@Override
 	public final int getDeviceId() {
-		return 1; // FIXME: implement this properly
+		return atlDeviceId; // FIXME: touch still reports a made-up 1
 			  //return nativeGetDeviceId(mNativePtr);
 	}
 
@@ -1988,6 +2010,8 @@ public final class MotionEvent extends InputEvent {
 			return scroll_dx;
 		else if (axis == AXIS_VSCROLL)
 			return scroll_dy;
+		if (atlAxes != null)
+			return (axis >= 0 && axis < atlAxes.length) ? atlAxes[axis] : 0;
 		return nativeGetAxisValue(mNativePtr, axis, 0, HISTORY_CURRENT);
 	}
 
@@ -2212,6 +2236,8 @@ public final class MotionEvent extends InputEvent {
 	 * @see #AXIS_Y
 	 */
 	public final float getAxisValue(int axis, int pointerIndex) {
+		if (atlAxes != null && pointerIndex == 0)
+			return (axis >= 0 && axis < atlAxes.length) ? atlAxes[axis] : 0;
 		return nativeGetAxisValue(mNativePtr, axis, pointerIndex, HISTORY_CURRENT);
 	}
 

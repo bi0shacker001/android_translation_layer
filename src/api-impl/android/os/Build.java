@@ -16,6 +16,7 @@
 
 package android.os;
 
+import android.atl.ATLAppSettings;
 import android.atl.EarlyPackageParser;
 import android.content.pm.PackageParser;
 import android.util.DisplayMetrics;
@@ -44,12 +45,12 @@ public class Build {
 	/**
 	 * The name of the overall product.
 	 */
-	public static final String PRODUCT = getString("ro.product.name");
+	public static final String PRODUCT = ATLAppSettings.current().deviceName(getString("ro.product.name"));
 
 	/**
 	 * The name of the industrial design.
 	 */
-	public static final String DEVICE = getString("ro.product.device");
+	public static final String DEVICE = ATLAppSettings.current().deviceName(getString("ro.product.device"));
 
 	/**
 	 * The name of the underlying board, like "goldfish".
@@ -69,7 +70,7 @@ public class Build {
 	/**
 	 * The manufacturer of the product/hardware.
 	 */
-	public static final String MANUFACTURER = "HTC" /* HTC picked at random; getString("ro.product.manufacturer")*/;
+	public static final String MANUFACTURER = ATLAppSettings.current().manufacturer("HTC" /* HTC picked at random; getString("ro.product.manufacturer")*/);
 
 	/**
 	 * The brand (e.g., carrier) the software is customized for, if any.
@@ -79,7 +80,7 @@ public class Build {
 	/**
 	 * The end-user-visible name for the end product.
 	 */
-	public static final String MODEL = getString("ro.product.model");
+	public static final String MODEL = ATLAppSettings.current().model(getString("ro.product.model"));
 
 	/**
 	 * The system bootloader version number.

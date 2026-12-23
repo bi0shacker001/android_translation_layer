@@ -19,7 +19,7 @@ dnf -y install --setopt=install_weak_deps=False \
   'pkgconfig(libcap)' 'pkgconfig(libpng)' 'pkgconfig(sqlite3)' 'pkgconfig(libwebp)' \
   'pkgconfig(liblz4)' 'pkgconfig(openxr)' 'pkgconfig(vulkan)' 'pkgconfig(wayland-client)' \
   'pkgconfig(wayland-protocols)' wayland-devel 'pkgconfig(webkitgtk-6.0)' \
-  'pkgconfig(libsecret-1)' 'pkgconfig(speech-dispatcher)' 'pkgconfig(libselinux)' 'pkgconfig(openssl)' \
+  'pkgconfig(manette-0.2)' 'pkgconfig(libpipewire-0.3)' 'pkgconfig(libsecret-1)' 'pkgconfig(speech-dispatcher)' 'pkgconfig(libselinux)' 'pkgconfig(openssl)' \
   'pkgconfig(expat)' 'pkgconfig(icu-uc)' 'pkgconfig(liblzma)' 'pkgconfig(zlib)' \
   ffmpeg-free-devel valgrind-devel \
   qt6-qtbase-devel qt6-qtdeclarative-devel

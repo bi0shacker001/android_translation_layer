@@ -145,7 +145,7 @@ public final class Choreographer {
 	}
 	private static float getRefreshRate() {
 		/*DisplayInfo di = DisplayManagerGlobal.getInstance().getDisplayInfo(Display.DEFAULT_DISPLAY);*/
-		return 60 /*di.refreshRate*/; // FIXME
+		return Display.effectiveRefreshRate(); // the monitor's rate, or the app's frame cap (tracker#1019 P9)
 	}
 	/**
 	 * Gets the choreographer for the calling thread.  Must be called from
@@ -404,7 +404,7 @@ public final class Choreographer {
 		if (!mFrameScheduled) {
 			mFrameScheduled = true;
 			final long nextFrameTime = Math.max(
-			    mLastFrameTimeNanos / NANOS_PER_MS + sFrameDelay, now);
+			    mLastFrameTimeNanos / NANOS_PER_MS + Math.max(sFrameDelay, Display.minFrameDelayMillis()), now);
 			if (DEBUG) {
 				Log.d(TAG, "Scheduling next frame in " + (nextFrameTime - now) + " ms.");
 			}
@@ -447,6 +447,7 @@ public final class Choreographer {
 			mFrameScheduled = false;
 			mLastFrameTimeNanos = frameTimeNanos;
 		}
+		Display.onFrame(); // FPS counter
 		doCallbacks(Choreographer.CALLBACK_INPUT, frameTimeNanos);
 		doCallbacks(Choreographer.CALLBACK_ANIMATION, frameTimeNanos);
 		doCallbacks(Choreographer.CALLBACK_TRAVERSAL, frameTimeNanos);

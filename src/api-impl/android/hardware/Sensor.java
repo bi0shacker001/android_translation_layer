@@ -234,13 +234,61 @@ public final class Sensor {
 	/* Reporting mode constants for sensors. Each sensor will have exactly one
 	   reporting mode associated with it. */
 	// Events are reported at a constant rate.
-	static int REPORTING_MODE_CONTINUOUS = 1;
+	public static final int REPORTING_MODE_CONTINUOUS = 0;
 
 	// Events are reported only when the value changes.
-	static int REPORTING_MODE_ON_CHANGE = 2;
+	public static final int REPORTING_MODE_ON_CHANGE = 1;
 
 	// Upon detection of an event, the sensor deactivates itself and then sends a single event.
-	static int REPORTING_MODE_ONE_SHOT = 3;
+	public static final int REPORTING_MODE_ONE_SHOT = 2;
+
+	public static final int REPORTING_MODE_SPECIAL_TRIGGER = 3;
+
+	public static final int TYPE_HEART_RATE = 21;
+	public static final int TYPE_POSE_6DOF = 28;
+	public static final int TYPE_STATIONARY_DETECT = 29;
+	public static final int TYPE_MOTION_DETECT = 30;
+	public static final int TYPE_HEART_BEAT = 31;
+	public static final int TYPE_LOW_LATENCY_OFFBODY_DETECT = 34;
+	public static final int TYPE_ACCELEROMETER_UNCALIBRATED = 35;
+	public static final int TYPE_HINGE_ANGLE = 36;
+	public static final int TYPE_HEAD_TRACKER = 37;
+	public static final int TYPE_ACCELEROMETER_LIMITED_AXES = 38;
+	public static final int TYPE_GYROSCOPE_LIMITED_AXES = 39;
+	public static final int TYPE_ACCELEROMETER_LIMITED_AXES_UNCALIBRATED = 40;
+	public static final int TYPE_GYROSCOPE_LIMITED_AXES_UNCALIBRATED = 41;
+	public static final int TYPE_HEADING = 42;
+	public static final int TYPE_DEVICE_PRIVATE_BASE = 0x10000;
+
+	public static final String STRING_TYPE_ACCELEROMETER = "android.sensor.accelerometer";
+	public static final String STRING_TYPE_MAGNETIC_FIELD = "android.sensor.magnetic_field";
+	public static final String STRING_TYPE_ORIENTATION = "android.sensor.orientation";
+	public static final String STRING_TYPE_GYROSCOPE = "android.sensor.gyroscope";
+	public static final String STRING_TYPE_LIGHT = "android.sensor.light";
+	public static final String STRING_TYPE_PRESSURE = "android.sensor.pressure";
+	public static final String STRING_TYPE_TEMPERATURE = "android.sensor.temperature";
+	public static final String STRING_TYPE_PROXIMITY = "android.sensor.proximity";
+	public static final String STRING_TYPE_GRAVITY = "android.sensor.gravity";
+	public static final String STRING_TYPE_LINEAR_ACCELERATION = "android.sensor.linear_acceleration";
+	public static final String STRING_TYPE_ROTATION_VECTOR = "android.sensor.rotation_vector";
+	public static final String STRING_TYPE_RELATIVE_HUMIDITY = "android.sensor.relative_humidity";
+	public static final String STRING_TYPE_AMBIENT_TEMPERATURE = "android.sensor.ambient_temperature";
+	public static final String STRING_TYPE_MAGNETIC_FIELD_UNCALIBRATED = "android.sensor.magnetic_field_uncalibrated";
+	public static final String STRING_TYPE_GAME_ROTATION_VECTOR = "android.sensor.game_rotation_vector";
+	public static final String STRING_TYPE_GYROSCOPE_UNCALIBRATED = "android.sensor.gyroscope_uncalibrated";
+	public static final String STRING_TYPE_SIGNIFICANT_MOTION = "android.sensor.significant_motion";
+	public static final String STRING_TYPE_STEP_DETECTOR = "android.sensor.step_detector";
+	public static final String STRING_TYPE_STEP_COUNTER = "android.sensor.step_counter";
+	public static final String STRING_TYPE_GEOMAGNETIC_ROTATION_VECTOR = "android.sensor.geomagnetic_rotation_vector";
+
+	private static final String[] sStringTypes = {
+		null, STRING_TYPE_ACCELEROMETER, STRING_TYPE_MAGNETIC_FIELD, STRING_TYPE_ORIENTATION, STRING_TYPE_GYROSCOPE,
+		STRING_TYPE_LIGHT, STRING_TYPE_PRESSURE, STRING_TYPE_TEMPERATURE, STRING_TYPE_PROXIMITY, STRING_TYPE_GRAVITY,
+		STRING_TYPE_LINEAR_ACCELERATION, STRING_TYPE_ROTATION_VECTOR, STRING_TYPE_RELATIVE_HUMIDITY,
+		STRING_TYPE_AMBIENT_TEMPERATURE, STRING_TYPE_MAGNETIC_FIELD_UNCALIBRATED, STRING_TYPE_GAME_ROTATION_VECTOR,
+		STRING_TYPE_GYROSCOPE_UNCALIBRATED, STRING_TYPE_SIGNIFICANT_MOTION, STRING_TYPE_STEP_DETECTOR,
+		STRING_TYPE_STEP_COUNTER, STRING_TYPE_GEOMAGNETIC_ROTATION_VECTOR,
+	};
 
 	// TODO(): The following arrays are fragile and error-prone. This needs to be refactored.
 
@@ -331,6 +379,19 @@ public final class Sensor {
 		mType = type;
 	}
 
+	/* ATL: built by SensorManager from what the sensor backend reports */
+	Sensor(int type, String name, String vendor, float maxRange, float resolution, float power, int minDelay, int handle) {
+		mType = type;
+		mName = name;
+		mVendor = vendor;
+		mVersion = 1;
+		mMaxRange = maxRange;
+		mResolution = resolution;
+		mPower = power;
+		mMinDelay = minDelay;
+		mHandle = handle;
+	}
+
 	/**
 	 * @return name string of the sensor.
 	 */
@@ -417,6 +478,36 @@ public final class Sensor {
 	void setRange(float max, float res) {
 		mMaxRange = max;
 		mResolution = res;
+	}
+
+	public String getStringType() {
+		if (mType > 0 && mType < sStringTypes.length)
+			return sStringTypes[mType];
+		return "";
+	}
+
+	public int getReportingMode() {
+		return getReportingMode(this);
+	}
+
+	public boolean isWakeUpSensor() {
+		return false;
+	}
+
+	public int getMaxDelay() {
+		return getReportingMode(this) == REPORTING_MODE_CONTINUOUS ? 1000000 : 0;
+	}
+
+	public boolean isDynamicSensor() {
+		return false;
+	}
+
+	public boolean isAdditionalInfoSupported() {
+		return false;
+	}
+
+	public int getId() {
+		return 0;
 	}
 
 	@Override

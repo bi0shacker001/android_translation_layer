@@ -1,4 +1,5 @@
 #include "uninstall.h"
+#include "profile.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -65,20 +66,21 @@ static gboolean remove_tree(int parent, const char *name, gboolean root)
 	return ok && unlinkat(parent, name, AT_REMOVEDIR) == 0;
 }
 
-static gboolean matches_install(const char *contents, const char *group, const char *package, const char *apk)
+// launch_id: the package in the personal profile, <package>.p_<id> in others (doc/Profiles.md)
+static gboolean matches_install(const char *contents, const char *group, const char *launch_id, const char *apk)
 {
 	g_autoptr(GKeyFile) file = g_key_file_new();
 	if (!g_key_file_load_from_data(file, contents, -1, G_KEY_FILE_NONE, NULL))
 		return FALSE;
 	g_autofree char *exec = g_key_file_get_value(file, group, "Exec", NULL);
-	g_autofree char *id = g_strdup_printf(" --gapplication-app-id %s ", package);
+	g_autofree char *id = g_strdup_printf(" --gapplication-app-id %s ", launch_id);
 	g_autofree char *suffix = g_strconcat(" ", apk, !strcmp(group, "Desktop Entry") ? " --uri %u" : "", NULL);
 	return exec && g_str_has_prefix(exec, "env ") && strstr(exec, id) && g_str_has_suffix(exec, suffix);
 }
 
-static gboolean remove_launcher(const char *package, const char *apk)
+static gboolean remove_launcher(const char *launch_id, const char *apk)
 {
-	g_autofree char *id = g_strconcat(package, ".desktop", NULL);
+	g_autofree char *id = g_strconcat(launch_id, ".desktop", NULL);
 	// Internal installs have no launcher and may run without a session bus.
 	if (!g_getenv("FLATPAK_ID")) {
 		g_autofree char *path = g_build_filename(g_get_user_data_dir(), "xdg-desktop-portal", "applications", id, NULL);
@@ -94,7 +96,7 @@ static gboolean remove_launcher(const char *package, const char *apk)
 	if (!portal)
 		return FALSE;
 	g_autofree char *entry = xdp_portal_dynamic_launcher_get_desktop_entry(portal, id, &error);
-	if (entry && !matches_install(entry, "Desktop Entry", package, apk)) {
+	if (entry && !matches_install(entry, "Desktop Entry", launch_id, apk)) {
 		g_printerr("Refusing to remove unrelated launcher %s\n", id);
 		return FALSE;
 	}
@@ -106,9 +108,9 @@ static gboolean remove_launcher(const char *package, const char *apk)
 }
 
 /* A menu entry written by --install --no-portal (doc/PackageState.md), and its icon. */
-static gboolean remove_own_launcher(const char *base, const char *package, const char *apk)
+static gboolean remove_own_launcher(const char *base, const char *package, const char *launch_id, const char *apk)
 {
-	g_autofree char *id = g_strconcat(package, ".desktop", NULL);
+	g_autofree char *id = g_strconcat(launch_id, ".desktop", NULL);
 	g_autofree char *path = g_build_filename(g_get_user_data_dir(), "applications", id, NULL);
 	struct stat st;
 	if (lstat(path, &st) < 0)
@@ -118,7 +120,7 @@ static gboolean remove_own_launcher(const char *base, const char *package, const
 		return FALSE;
 	if (!strstr(contents, "\nX-Rainbow-Android-App=true\n"))
 		return TRUE; // not ours; leave it alone
-	if (!matches_install(contents, "Desktop Entry", package, apk)) {
+	if (!matches_install(contents, "Desktop Entry", launch_id, apk)) {
 		g_printerr("Refusing to remove unrelated menu entry %s\n", path);
 		return FALSE;
 	}
@@ -163,7 +165,8 @@ int uninstall_package(const char *base, const char *package, const char *label, 
 	g_autofree char *name = g_strconcat(package, ".apk", NULL);
 	g_autofree char *apk = g_build_filename(base, "_installed_apks_", name, NULL);
 	g_autofree char *data = g_strconcat(package, "_", NULL);
-	g_autofree char *service = g_strconcat(package, ".service", NULL);
+	g_autofree char *launch_id = atl_profile_app_id(package);
+	g_autofree char *service = g_strconcat(launch_id, ".service", NULL);
 	g_autofree char *services = g_build_filename(g_get_user_data_dir(), "dbus-1", "services", NULL);
 	g_autofd int root = open_directory(base);
 	g_autofd int installed = openat(root, "_installed_apks_", DIR_FLAGS);
@@ -186,17 +189,20 @@ int uninstall_package(const char *base, const char *package, const char *label, 
 		    read(file, contents, sizeof(contents)) != st.st_size)
 			return 1;
 		contents[st.st_size] = 0;
-		if (!matches_install(contents, "D-BUS Service", package, apk)) {
+		if (!matches_install(contents, "D-BUS Service", launch_id, apk)) {
 			g_printerr("Refusing to remove unrelated service %s\n", service);
 			return 1;
 		}
 	}
 
-	if (!remove_own_launcher(base, package, apk) || !remove_launcher(package, apk))
+	if (!remove_own_launcher(base, package, launch_id, apk) || !remove_launcher(launch_id, apk))
 		return 1;
 	if (file >= 0 && unlinkat(bus, service, 0))
 		return 1;
 	if (app >= 0 && !(keep_data ? remove_tree(app, "lib", TRUE) : remove_tree(root, data, TRUE)))
+		return 1;
+	g_autofree char *splits = g_strconcat(package, ".splits", NULL); // doc/PackageState.md, "App bundles"
+	if (!remove_tree(installed, splits, TRUE))
 		return 1;
 	return unlinkat(installed, name, 0) == 0 ? 0 : 1;
 }

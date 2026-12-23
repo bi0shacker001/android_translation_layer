@@ -54,6 +54,20 @@ if layer_shell_dep.found()
   add_project_arguments('-DATL_HAS_OSK', language: 'c')
 endif
 
+# game controllers through libmanette (tracker #1019, P7)
+extra_deps += [ dependency('manette-0.2') ]
+extra_jni_srcs += [ 'src/api-impl-jni/input/gamepad.c' ]
+
+# cameras through the camera portal and PipeWire (tracker #1019, P8); built without
+# PipeWire, apps see no camera
+extra_jni_srcs += [ 'src/api-impl-jni/camera/atl_camera.c',
+                    'src/api-impl-jni/camera/android_hardware_camera2_impl_ATLCameraBackend.c' ]
+pipewire_dep = dependency('libpipewire-0.3', required : false)
+if pipewire_dep.found()
+  extra_deps += [ pipewire_dep ]
+  add_project_arguments('-DATL_HAS_PIPEWIRE', language: 'c')
+endif
+
 # hax.jar
 subdir('src/api-impl')
 
@@ -152,10 +166,12 @@ libtranslationlayer_so = shared_library('translation_layer_main', [
                                                                   	'src/api-impl-jni/android_speech_tts_TextToSpeech.c',
                                                                   	'src/api-impl-jni/android_util_Log.c',
                                                                   	'src/api-impl-jni/android_view_Window.c',
+                                                                  	'src/api-impl-jni/display/atl_display.c',
                                                                   	'src/api-impl-jni/accounts/android_accounts_AccountManager.c',
                                                                   	'src/api-impl-jni/app/android_app_Activity.c',
                                                                   	'src/api-impl-jni/app/android_app_AlertDialog.c',
                                                                   	'src/api-impl-jni/app/android_atl_ATLPermissions.c',
+                                                                  	'src/api-impl-jni/app/android_atl_ATLProfile.c',
                                                                   	'src/api-impl-jni/app/android_app_Dialog.c',
                                                                   	'src/api-impl-jni/app/android_app_NotificationManager.c',
                                                                   	'src/api-impl-jni/app/android_app_WallpaperManager.c',
@@ -190,6 +206,7 @@ libtranslationlayer_so = shared_library('translation_layer_main', [
                                                                   	'src/api-impl-jni/graphics/android_graphics_drawable_DrawableContainer.c',
                                                                   	'src/api-impl-jni/graphics/android_graphics_drawable_NinePatchDrawable.c',
                                                                   	'src/api-impl-jni/location/android_location_LocationManager.c',
+                                                                  	'src/api-impl-jni/location/mock.c',
                                                                   	'src/api-impl-jni/media/android_media_MediaCodec.c',
                                                                   	'src/api-impl-jni/media/android_media_MediaPlayer.c',
                                                                   	'src/api-impl-jni/media/android_media_session_MediaSession.c',
@@ -199,6 +216,9 @@ libtranslationlayer_so = shared_library('translation_layer_main', [
                                                                   	'src/api-impl-jni/os/android_os_Process.c',
                                                                   	'src/api-impl-jni/security/android_security_keystore_AndroidKeyStore.c',
                                                                   	'src/api-impl-jni/sensors/android_hardware_SensorManager.c',
+                                                                  	'src/api-impl-jni/sensors/sensor_backend.c',
+                                                                  	'src/api-impl-jni/sensors/sensor_proxy.c',
+                                                                  	'src/api-impl-jni/sensors/virtual_sensors_dbus.c',
                                                                   	'src/api-impl-jni/text/android_text_Layout.c',
                                                                   	'src/api-impl-jni/util.c',
                                                                   	'src/api-impl-jni/handle_cache.c',
@@ -261,10 +281,12 @@ resources = gnome.compile_resources('com.gitlab.android_translation_layer.androi
 executable('android-translation-layer', [
                                         	'src/main-executable/main.c',
                                         	'src/main-executable/uninstall.c',
+	'src/main-executable/bundle.c',
                                         	'src/main-executable/actions.c',
                                         	'src/main-executable/back_button.c',
                                         	'src/main-executable/bionic_compat.c',
                                         	'src/main-executable/libc_bio_path_overrides.c',
+                                        	'src/main-executable/profile.c',
                                         	resources
                                         ],
                                         include_directories: shared_includes_dir,
@@ -280,3 +302,20 @@ executable('android-translation-layer', [
                                         c_args: [
 						'-DINSTALL_DATADIR="'+join_paths(get_option('prefix'), get_option('datadir'))+'"'
                                         ])
+
+# su shim for per-app settings (tracker#1019 P12)
+subdir('onii/su-shim')
+
+# P10 sensors (tracker #1019): unit test of the iio-sensor-proxy client and the
+# sensor backend against a mock proxy on a peer-to-peer D-Bus connection
+test_atl_sensors = executable('test-atl-sensors', [
+                                'src/api-impl-jni/sensors/test_sensors.c',
+                                'src/api-impl-jni/sensors/sensor_backend.c',
+                                'src/api-impl-jni/sensors/sensor_proxy.c',
+                                'src/api-impl-jni/sensors/virtual_sensors_dbus.c',
+                              ],
+                              dependencies: [dependency('gio-2.0'), cc.find_library('m', required: false)],
+                              install: false)
+test('atl-sensors-proxy', test_atl_sensors, args: ['proxy'], timeout: 60)
+test('atl-sensors-virtual', test_atl_sensors, args: ['virtual'], timeout: 60)
+test('atl-sensors-iio', test_atl_sensors, args: ['iio'], timeout: 60)

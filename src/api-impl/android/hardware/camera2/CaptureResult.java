@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package android.hardware.camera2;
+
+import android.graphics.Rect;
+import android.hardware.camera2.params.MeteringRectangle;
+import android.location.Location;
+import android.util.Size;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** What a capture used and produced (tracker #1019, P8). */
+public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
+
+	public static final class Key<T> {
+		private final String name;
+		private final Class<T> type;
+
+		public Key(String name, Class<T> type) {
+			this.name = name;
+			this.type = type;
+		}
+
+		public String getName() {
+			return name;
+		}
+
+		@Override
+		public boolean equals(Object o) {
+			return o instanceof Key && ((Key<?>)o).name.equals(name);
+		}
+
+		@Override
+		public int hashCode() {
+			return name.hashCode();
+		}
+
+		@Override
+		public String toString() {
+			return "CaptureResult.Key(" + name + ")";
+		}
+	}
+
+	private final HashMap<String, Object> values;
+	private final CaptureRequest request;
+	private final int sequenceId;
+	private final long frameNumber;
+
+	/** @hide values by key name */
+	public CaptureResult(CaptureRequest request, Map<String, Object> values, int sequenceId, long frameNumber) {
+		this.request = request;
+		this.values = new HashMap<String, Object>(values);
+		this.sequenceId = sequenceId;
+		this.frameNumber = frameNumber;
+	}
+
+	@SuppressWarnings("unchecked")
+	public <T> T get(Key<T> key) {
+		return (T)values.get(key.getName());
+	}
+
+	@Override
+	public List<Key<?>> getKeys() {
+		ArrayList<Key<?>> keys = new ArrayList<Key<?>>();
+		for (Key<?> k : ALL)
+			if (values.containsKey(k.getName()))
+				keys.add(k);
+		return keys;
+	}
+
+	public CaptureRequest getRequest() {
+		return request;
+	}
+
+	public long getFrameNumber() {
+		return frameNumber;
+	}
+
+	public int getSequenceId() {
+		return sequenceId;
+	}
+
+	private static final ArrayList<Key<?>> ALL = new ArrayList<Key<?>>();
+
+	private static <T> Key<T> key(String name, Class<T> type) {
+		Key<T> k = new Key<T>(name, type);
+		ALL.add(k);
+		return k;
+	}
+
+	/** @hide */
+	public static List<Key<?>> allKeys() {
+		return Collections.unmodifiableList(ALL);
+	}
+
+	public static final Key<Integer> COLOR_CORRECTION_MODE = key("android.colorCorrection.mode", Integer.class);
+	public static final Key<Integer> COLOR_CORRECTION_ABERRATION_MODE = key("android.colorCorrection.aberrationMode", Integer.class);
+	public static final Key<Integer> CONTROL_AE_ANTIBANDING_MODE = key("android.control.aeAntibandingMode", Integer.class);
+	public static final Key<Integer> CONTROL_AE_EXPOSURE_COMPENSATION = key("android.control.aeExposureCompensation", Integer.class);
+	public static final Key<Boolean> CONTROL_AE_LOCK = key("android.control.aeLock", Boolean.class);
+	public static final Key<Integer> CONTROL_AE_MODE = key("android.control.aeMode", Integer.class);
+	public static final Key<MeteringRectangle[]> CONTROL_AE_REGIONS = key("android.control.aeRegions", MeteringRectangle[].class);
+	public static final Key<Integer> CONTROL_AE_PRECAPTURE_TRIGGER = key("android.control.aePrecaptureTrigger", Integer.class);
+	public static final Key<Integer> CONTROL_AF_MODE = key("android.control.afMode", Integer.class);
+	public static final Key<MeteringRectangle[]> CONTROL_AF_REGIONS = key("android.control.afRegions", MeteringRectangle[].class);
+	public static final Key<Integer> CONTROL_AF_TRIGGER = key("android.control.afTrigger", Integer.class);
+	public static final Key<Boolean> CONTROL_AWB_LOCK = key("android.control.awbLock", Boolean.class);
+	public static final Key<Integer> CONTROL_AWB_MODE = key("android.control.awbMode", Integer.class);
+	public static final Key<MeteringRectangle[]> CONTROL_AWB_REGIONS = key("android.control.awbRegions", MeteringRectangle[].class);
+	public static final Key<Integer> CONTROL_CAPTURE_INTENT = key("android.control.captureIntent", Integer.class);
+	public static final Key<Integer> CONTROL_EFFECT_MODE = key("android.control.effectMode", Integer.class);
+	public static final Key<Integer> CONTROL_MODE = key("android.control.mode", Integer.class);
+	public static final Key<Integer> CONTROL_SCENE_MODE = key("android.control.sceneMode", Integer.class);
+	public static final Key<Integer> CONTROL_VIDEO_STABILIZATION_MODE = key("android.control.videoStabilizationMode", Integer.class);
+	public static final Key<Integer> CONTROL_POST_RAW_SENSITIVITY_BOOST = key("android.control.postRawSensitivityBoost", Integer.class);
+	public static final Key<Boolean> CONTROL_ENABLE_ZSL = key("android.control.enableZsl", Boolean.class);
+	public static final Key<Float> CONTROL_ZOOM_RATIO = key("android.control.zoomRatio", Float.class);
+	public static final Key<Integer> EDGE_MODE = key("android.edge.mode", Integer.class);
+	public static final Key<Integer> FLASH_MODE = key("android.flash.mode", Integer.class);
+	public static final Key<Integer> HOT_PIXEL_MODE = key("android.hotPixel.mode", Integer.class);
+	public static final Key<Location> JPEG_GPS_LOCATION = key("android.jpeg.gpsLocation", Location.class);
+	public static final Key<Integer> JPEG_ORIENTATION = key("android.jpeg.orientation", Integer.class);
+	public static final Key<Byte> JPEG_QUALITY = key("android.jpeg.quality", Byte.class);
+	public static final Key<Byte> JPEG_THUMBNAIL_QUALITY = key("android.jpeg.thumbnailQuality", Byte.class);
+	public static final Key<Size> JPEG_THUMBNAIL_SIZE = key("android.jpeg.thumbnailSize", Size.class);
+	public static final Key<Float> LENS_APERTURE = key("android.lens.aperture", Float.class);
+	public static final Key<Float> LENS_FOCAL_LENGTH = key("android.lens.focalLength", Float.class);
+	public static final Key<Float> LENS_FOCUS_DISTANCE = key("android.lens.focusDistance", Float.class);
+	public static final Key<Integer> LENS_OPTICAL_STABILIZATION_MODE = key("android.lens.opticalStabilizationMode", Integer.class);
+	public static final Key<Integer> NOISE_REDUCTION_MODE = key("android.noiseReduction.mode", Integer.class);
+	public static final Key<Rect> SCALER_CROP_REGION = key("android.scaler.cropRegion", Rect.class);
+	public static final Key<Long> SENSOR_EXPOSURE_TIME = key("android.sensor.exposureTime", Long.class);
+	public static final Key<Long> SENSOR_FRAME_DURATION = key("android.sensor.frameDuration", Long.class);
+	public static final Key<Integer> SENSOR_SENSITIVITY = key("android.sensor.sensitivity", Integer.class);
+	public static final Key<Integer> SENSOR_TEST_PATTERN_MODE = key("android.sensor.testPatternMode", Integer.class);
+	public static final Key<Integer> SHADING_MODE = key("android.shading.mode", Integer.class);
+	public static final Key<Integer> STATISTICS_FACE_DETECT_MODE = key("android.statistics.faceDetectMode", Integer.class);
+	public static final Key<Boolean> STATISTICS_HOT_PIXEL_MAP_MODE = key("android.statistics.hotPixelMapMode", Boolean.class);
+	public static final Key<Integer> STATISTICS_LENS_SHADING_MAP_MODE = key("android.statistics.lensShadingMapMode", Integer.class);
+	public static final Key<Integer> TONEMAP_MODE = key("android.tonemap.mode", Integer.class);
+	public static final Key<Integer> CONTROL_AE_STATE = key("android.control.aeState", Integer.class);
+	public static final Key<Integer> CONTROL_AF_STATE = key("android.control.afState", Integer.class);
+	public static final Key<Integer> CONTROL_AWB_STATE = key("android.control.awbState", Integer.class);
+	public static final Key<Integer> FLASH_STATE = key("android.flash.state", Integer.class);
+	public static final Key<Integer> LENS_STATE = key("android.lens.state", Integer.class);
+	public static final Key<Byte> REQUEST_PIPELINE_DEPTH = key("android.request.pipelineDepth", Byte.class);
+	public static final Key<Long> SENSOR_TIMESTAMP = key("android.sensor.timestamp", Long.class);
+	public static final Key<Long> SENSOR_ROLLING_SHUTTER_SKEW = key("android.sensor.rollingShutterSkew", Long.class);
+}

@@ -699,7 +699,7 @@ public class View implements Drawable.Callback {
 	}
 
 	public interface OnGenericMotionListener {
-		// TODO
+		boolean onGenericMotion(View v, MotionEvent event);
 	}
 
 	public interface OnSystemUiVisibilityChangeListener {
@@ -1400,7 +1400,13 @@ public class View implements Drawable.Callback {
 		this.id = id;
 	}
 
-	public void setOnKeyListener(OnKeyListener l) {}
+	/* game controller input (tracker #1019, P7) reaches apps such as libGDX games through these two listeners */
+	private OnKeyListener atl_onKeyListener;
+	private OnGenericMotionListener atl_onGenericMotionListener;
+
+	public void setOnKeyListener(OnKeyListener l) {
+		atl_onKeyListener = l;
+	}
 
 	public void setFocusable(boolean focusable) {
 		atl_focusable = focusable;
@@ -1708,7 +1714,9 @@ public class View implements Drawable.Callback {
 		});
 	}
 
-	public void setOnGenericMotionListener(View.OnGenericMotionListener l) {}
+	public void setOnGenericMotionListener(View.OnGenericMotionListener l) {
+		atl_onGenericMotionListener = l;
+	}
 
 	public IBinder getWindowToken() {
 		return new Binder();
@@ -2149,6 +2157,8 @@ public class View implements Drawable.Callback {
 
 	@Export
 	public boolean dispatchGenericMotionEvent(MotionEvent event) {
+		if (atl_onGenericMotionListener != null && atl_onGenericMotionListener.onGenericMotion(this, event))
+			return true;
 		return onGenericMotionEvent(event);
 	}
 
@@ -2664,6 +2674,8 @@ public class View implements Drawable.Callback {
 
 	@Export
 	public boolean dispatchKeyEvent(KeyEvent event) {
+		if (atl_onKeyListener != null && atl_onKeyListener.onKey(this, event.getKeyCode(), event))
+			return true;
 		if (event.getAction() == KeyEvent.ACTION_DOWN)
 			return onKeyDown(event.getKeyCode(), event);
 		else

@@ -1,6 +1,7 @@
 #include <gtk/gtk.h>
 
 #include "defines.h"
+#include "display/atl_display.h"
 
 #include "generated_headers/android_view_Window.h"
 
@@ -8,7 +9,16 @@ JNIEXPORT void JNICALL Java_android_view_Window_set_1title(JNIEnv *env, jobject 
 {
 	GtkWindow *gtk_window = GTK_WINDOW(_PTR(window));
 	const char *title = (*env)->GetStringUTFChars(env, title_jstr, NULL);
-	gtk_window_set_title(gtk_window, title);
+	// keep the app's own title so the FPS counter (display/atl_display.c) can be appended and removed
+	g_object_set_data_full(G_OBJECT(gtk_window), "atl-base-title", g_strdup(title), g_free);
+	const char *suffix = atl_display_title_suffix(gtk_window);
+	if (suffix) {
+		char *shown = g_strconcat(title, suffix, NULL);
+		gtk_window_set_title(gtk_window, shown);
+		g_free(shown);
+	} else {
+		gtk_window_set_title(gtk_window, title);
+	}
 	(*env)->ReleaseStringUTFChars(env, title_jstr, title);
 }
 
@@ -47,6 +57,26 @@ JNIEXPORT void JNICALL Java_android_view_Window_set_1layout(JNIEnv *env, jobject
 JNIEXPORT void JNICALL Java_android_view_Window_set_1jobject(JNIEnv *env, jclass this, jlong window, jobject window_jobj)
 {
 	g_object_set_data(G_OBJECT(window), "jobject", _WEAK_REF(window_jobj));
+
+	// display, rotation and tablet-mode tracking (tracker#1019 P9)
+	if (GTK_IS_WINDOW(_PTR(window))) {
+		atl_display_attach(env, GTK_WINDOW(_PTR(window)));
+		static jmethodID attach_window = NULL;
+		static jclass display_class = NULL;
+		if (!display_class) {
+			jclass klass = (*env)->FindClass(env, "android/view/Display");
+			if (klass) {
+				display_class = (*env)->NewGlobalRef(env, klass);
+				attach_window = (*env)->GetStaticMethodID(env, display_class, "attachWindow", "(Landroid/view/Window;)V");
+			}
+		}
+		if (attach_window)
+			(*env)->CallStaticVoidMethod(env, display_class, attach_window, window_jobj);
+		if ((*env)->ExceptionCheck(env)) {
+			(*env)->ExceptionDescribe(env);
+			(*env)->ExceptionClear(env);
+		}
+	}
 }
 
 JNIEXPORT void JNICALL Java_android_view_Window_remove_1gtk_1background(JNIEnv *env, jobject this, jlong window)

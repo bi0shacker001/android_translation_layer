@@ -18,6 +18,7 @@ the **profile base**: the data base itself for the `personal` profile, and
 | `<package>_/lib/` | ATL | Native libraries extracted from the APK. Removed by `--uninstall --keep-data`. |
 | `_registry_/<package>.json` | the runtime service (not ATL), `doc/RuntimeService.md` | The package record (below). |
 | `_registry_/<package>.settings.json` | a settings page, through the runtime service | Per-app device and display settings (below). |
+| `_installed_apks_/<package>.splits/*.apk` | `--install`, `--install-internal` | Split APKs of an app installed from a bundle (below). Loaded after the base APK, in name order. Removed by `--uninstall`. |
 | `_registry_/<package>.grants.json` | ATL's permission prompt, a settings page | Runtime permission answers (below). |
 | `_registry_/<package>.icon.<png\|webp\|jpg\|svg>` | `--install --no-portal` | The menu icon. Removed by `--uninstall`. |
 
@@ -170,4 +171,39 @@ Per-app settings. Every key is optional; a missing key means ATL's default behav
 - `su`: the app may use the profile-scoped `su` shim (tracker#1019 section 4.10). Never
   host root.
 - Same rules as the grants file: unknown keys kept, atomic replace, no symbolic links.
+
+## App bundles
+
+One app shipped as several APKs: a **base** APK plus **split** APKs (configuration splits
+for a CPU, screen density or language, and feature splits).
+
+- Accepted as one file with the extension `.xapk`, `.apkm` or `.apks` (a zip holding the
+  APKs; an XAPK can also hold OBB files), or as several APK files on the command line,
+  base first.
+- The base is the APK named `base.apk` or `base-master.apk`, else the only APK with
+  `classes.dex`. Every split must have the base's package name and signers, or the
+  bundle is refused. Splits whose native code is only for other CPUs, and that carry no
+  code, are left out.
+- APKM files that are encrypted are refused ("not an Android app (it may be
+  encrypted)").
+- Installing stores the base as `_installed_apks_/<package>.apk` and the splits as
+  `_installed_apks_/<package>.splits/<file name>.apk` (the set is replaced as a whole on
+  every install; a single-APK install removes it). OBB files go to
+  `<package>_/Android/obb/<package>/`, which is what `Context.getObbDir()` returns.
+- Starting an installed package loads its splits after the base, so their resources,
+  assets, code and native libraries are the app's own.
+- Running a bundle without installing it unpacks it under
+  `$XDG_CACHE_HOME/android_translation_layer/bundles/`; directories there older than a
+  day are removed by the next unpack.
+- `--inspect BUNDLE` describes the base APK as usual and adds:
+
+```json
+  "bundle": { "kind": "xapk", "splits": ["config.en.apk"], "dropped": ["config.arm64_v8a.apk"], "obb": ["main.1.org.example.app.obb"] }
+```
+
+  `abis` and `playIntegrity` then cover the base and the splits that would be installed;
+  `path` and `size` are the bundle file's.
+- `--unpack-bundle FILE DIR` is internal (used by ATL itself): it unpacks into an empty
+  directory and prints one line per file, `base PATH`, `split PATH`, `obb PATH` or
+  `dropped NAME`.
 

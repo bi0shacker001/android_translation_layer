@@ -126,6 +126,15 @@ public final class ATLLoadedApp {
 			ATLSigHelper.addGMSSignatures(pkg);
 		}
 		pkg.applicationInfo.sourceDir = mainApk;
+		// Split APKs of an app bundle follow the base in the class path (doc/PackageState.md).
+		java.util.ArrayList<String> splits = new java.util.ArrayList<>();
+		for (String part : classLoaderPath.split(":"))
+			if (part.endsWith(".apk") && !part.equals(mainApk))
+				splits.add(part);
+		if (!splits.isEmpty()) {
+			pkg.applicationInfo.splitSourceDirs = splits.toArray(new String[0]);
+			pkg.applicationInfo.splitPublicSourceDirs = pkg.applicationInfo.splitSourceDirs;
+		}
 		return new ATLLoadedApp(resources, classLoader, pkg);
 	}
 

@@ -507,6 +507,16 @@ public class ProbeActivity extends Activity {
 			}
 		});
 
+		ProbeBundle.run(this); // tracker #1019 P15; SKIP unless installed as the test bundle
+		ProbeSettings.run(this); // tracker #1019 P12; SKIP unless the harness seeds settings
+		ProbeGamepad.run(this); // tracker #1019 P7; gamepad_device SKIPs without a virtual pad
+		ProbeConfig.run(this); // tracker #1019 P9: rotation letterbox and picture-in-picture
+		ProbeProfile.run(this);
+		ProbeSensors.run(this); // P10 sensors, tracker #1019
+		ProbeShare.run(this); // tracker #1019 P11: clipboard round trips, folder grants, MediaStore insert
+		ProbeCamera.run(this); // tracker #1019 P8: no-camera and denied paths; frames need a camera
+		ProbeGmsCaller.run(this); // tracker #1019 P20a: caller lookup for microG, gstub meta-data
+		ProbeParcel.run(this); // tracker #1019 P20a: Android parcel flags, WorkSource, binder liveness
 	}
 
 	String alarm(boolean cancel) throws Throwable {

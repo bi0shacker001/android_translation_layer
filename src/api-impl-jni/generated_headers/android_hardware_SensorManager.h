@@ -9,11 +9,91 @@ extern "C" {
 #endif
 /*
  * Class:     android_hardware_SensorManager
- * Method:    register_accelerometer_listener_native
- * Signature: (Landroid/hardware/SensorEventListener;Landroid/hardware/Sensor;I)V
+ * Method:    nativeSource
+ * Signature: (I)I
  */
-JNIEXPORT void JNICALL Java_android_hardware_SensorManager_register_1accelerometer_1listener_1native
-  (JNIEnv *, jobject, jobject, jobject, jint);
+JNIEXPORT jint JNICALL Java_android_hardware_SensorManager_nativeSource
+  (JNIEnv *, jclass, jint);
+
+/*
+ * Class:     android_hardware_SensorManager
+ * Method:    nativeSubscribe
+ * Signature: (IILandroid/hardware/SensorManager$Feed;)J
+ */
+JNIEXPORT jlong JNICALL Java_android_hardware_SensorManager_nativeSubscribe
+  (JNIEnv *, jclass, jint, jint, jobject);
+
+/*
+ * Class:     android_hardware_SensorManager
+ * Method:    nativeUnsubscribe
+ * Signature: (J)V
+ */
+JNIEXPORT void JNICALL Java_android_hardware_SensorManager_nativeUnsubscribe
+  (JNIEnv *, jclass, jlong);
+
+/*
+ * Class:     android_hardware_SensorManager
+ * Method:    nativeRead
+ * Signature: (I[F)Z
+ */
+JNIEXPORT jboolean JNICALL Java_android_hardware_SensorManager_nativeRead
+  (JNIEnv *, jclass, jint, jfloatArray);
+
+/*
+ * Class:     android_hardware_SensorManager
+ * Method:    nativeVirtualSetOrientation
+ * Signature: (Ljava/lang/String;)Z
+ */
+JNIEXPORT jboolean JNICALL Java_android_hardware_SensorManager_nativeVirtualSetOrientation
+  (JNIEnv *, jclass, jstring);
+
+/*
+ * Class:     android_hardware_SensorManager
+ * Method:    nativeVirtualSetTilt
+ * Signature: (DD)V
+ */
+JNIEXPORT void JNICALL Java_android_hardware_SensorManager_nativeVirtualSetTilt
+  (JNIEnv *, jclass, jdouble, jdouble);
+
+/*
+ * Class:     android_hardware_SensorManager
+ * Method:    nativeVirtualShake
+ * Signature: (D)V
+ */
+JNIEXPORT void JNICALL Java_android_hardware_SensorManager_nativeVirtualShake
+  (JNIEnv *, jclass, jdouble);
+
+/*
+ * Class:     android_hardware_SensorManager
+ * Method:    nativeVirtualSetLight
+ * Signature: (D)V
+ */
+JNIEXPORT void JNICALL Java_android_hardware_SensorManager_nativeVirtualSetLight
+  (JNIEnv *, jclass, jdouble);
+
+/*
+ * Class:     android_hardware_SensorManager
+ * Method:    nativeVirtualSetProximity
+ * Signature: (Z)V
+ */
+JNIEXPORT void JNICALL Java_android_hardware_SensorManager_nativeVirtualSetProximity
+  (JNIEnv *, jclass, jboolean);
+
+/*
+ * Class:     android_hardware_SensorManager
+ * Method:    nativeVirtualSetHeading
+ * Signature: (D)V
+ */
+JNIEXPORT void JNICALL Java_android_hardware_SensorManager_nativeVirtualSetHeading
+  (JNIEnv *, jclass, jdouble);
+
+/*
+ * Class:     android_hardware_SensorManager
+ * Method:    nativeVirtualReset
+ * Signature: ()V
+ */
+JNIEXPORT void JNICALL Java_android_hardware_SensorManager_nativeVirtualReset
+  (JNIEnv *, jclass);
 
 #ifdef __cplusplus
 }
