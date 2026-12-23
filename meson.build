@@ -161,6 +161,7 @@ libtranslationlayer_so = shared_library('translation_layer_main', [
                                                                   	'src/api-impl-jni/app/android_app_Activity.c',
                                                                   	'src/api-impl-jni/app/android_app_AlertDialog.c',
                                                                   	'src/api-impl-jni/app/android_atl_ATLPermissions.c',
+                                                                  	'src/api-impl-jni/app/android_atl_ATLProfile.c',
                                                                   	'src/api-impl-jni/app/android_app_Dialog.c',
                                                                   	'src/api-impl-jni/app/android_app_NotificationManager.c',
                                                                   	'src/api-impl-jni/app/android_app_WallpaperManager.c',
@@ -271,6 +272,7 @@ executable('android-translation-layer', [
                                         	'src/main-executable/back_button.c',
                                         	'src/main-executable/bionic_compat.c',
                                         	'src/main-executable/libc_bio_path_overrides.c',
+                                        	'src/main-executable/profile.c',
                                         	resources
                                         ],
                                         include_directories: shared_includes_dir,

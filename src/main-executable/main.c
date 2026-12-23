@@ -14,6 +14,7 @@
 #include "actions.h"
 #include "uninstall.h"
 #include "bundle.h"
+#include "profile.h"
 #include "back_button.h"
 #include "libc_bio_path_overrides.h"
 
@@ -267,7 +268,8 @@ static gboolean write_own_launcher(const char *base, const char *package, const 
 		}
 	}
 	g_autofree char *apps = g_build_filename(g_get_user_data_dir(), "applications", NULL);
-	g_autofree char *file_name = g_strdup_printf("%s.desktop", package);
+	g_autofree char *launch_id = atl_profile_app_id(package);
+	g_autofree char *file_name = g_strdup_printf("%s.desktop", launch_id);
 	g_autofree char *path = g_build_filename(apps, file_name, NULL);
 	if (g_mkdir_with_parents(apps, 0755)) {
 		fprintf(stderr, "error: can't create %s\n", apps);
@@ -280,18 +282,23 @@ static gboolean write_own_launcher(const char *base, const char *package, const 
 			return FALSE;
 		}
 	}
-	g_autofree char *name = g_strdup(label && *label ? label : package);
+	g_autofree char *name = atl_profile_label(label && *label ? label : package);
 	g_strdelimit(name, "\n\r", ' ');
 	GString *out = g_string_new(entry);
 	g_string_append_printf(out, "Name=%s\n", name);
 	if (icon_path)
 		g_string_append_printf(out, "Icon=%s\n", icon_path);
 	g_string_append_printf(out, "StartupWMClass=%s\n"
-	                            "X-Rainbow-Android-App=true\n"
-	                            "Actions=app-info;uninstall;\n"
-	                            "\n[Desktop Action app-info]\nName=App info\nExec=rainbow-android-apps --app %s\n"
-	                            "\n[Desktop Action uninstall]\nName=Uninstall\nExec=rainbow-android-apps --uninstall %s\n",
-	                       package, package, package);
+	                            "X-Rainbow-Android-App=true\n",
+	                       launch_id);
+	// The Android apps window has no profile option yet (tracker #1019 P5), so its actions are personal-only.
+	if (!atl_profile_is_personal())
+		g_string_append_printf(out, "X-Rainbow-Android-Profile=%s\n", atl_profile_id());
+	else
+		g_string_append_printf(out, "Actions=app-info;uninstall;\n"
+		                            "\n[Desktop Action app-info]\nName=App info\nExec=rainbow-android-apps --app %s\n"
+		                            "\n[Desktop Action uninstall]\nName=Uninstall\nExec=rainbow-android-apps --uninstall %s\n",
+		                       package, package);
 	GError *err = NULL;
 	gboolean ok = g_file_set_contents(path, out->str, out->len, &err);
 	g_string_free(out, TRUE);
@@ -988,16 +995,17 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 			printf("WARNING: RUN_FROM_BUILDDIR set and --install given: using current directory in desktop entry\n");
 			g_string_append_printf(exec_cmd, "-C %s ", g_get_current_dir());
 		}
-		char *envs[] = {"RUN_FROM_BUILDDIR", "LD_LIBRARY_PATH", "ANDROID_APP_DATA_DIR", "ATL_UGLY_ENABLE_LOCATION", "ATL_UGLY_ENABLE_MICROPHONE", "ATL_UGLY_ENABLE_WEBVIEW", "ATL_DISABLE_WINDOW_DECORATIONS", "ATL_FORCE_FULLSCREEN", "ATL_IS_AUTOMOTIVE", "ATL_IS_TELEVISION", "ATL_IS_WATCH"};
+		char *envs[] = {"RUN_FROM_BUILDDIR", "LD_LIBRARY_PATH", "ANDROID_APP_DATA_DIR", "ATL_PROFILE", "ATL_UGLY_ENABLE_LOCATION", "ATL_UGLY_ENABLE_MICROPHONE", "ATL_UGLY_ENABLE_WEBVIEW", "ATL_DISABLE_WINDOW_DECORATIONS", "ATL_FORCE_FULLSCREEN", "ATL_IS_AUTOMOTIVE", "ATL_IS_TELEVISION", "ATL_IS_WATCH"};
 		for (int i = 0; i < ARRAY_SIZE(envs); i++) {
-			if (getenv(envs[i])) {
-				g_string_append_printf(exec_cmd, "%s=%s ", envs[i], getenv(envs[i]));
+			if (atl_profile_launcher_env(envs[i])) {
+				g_string_append_printf(exec_cmd, "%s=%s ", envs[i], atl_profile_launcher_env(envs[i]));
 			}
 		}
 		// A packaging wrapper sets ATL_LAUNCHER to itself, so menu entries go through it.
 		const char *launcher = getenv("ATL_LAUNCHER");
 		g_string_append_printf(exec_cmd, "%s ", launcher && *launcher == '/' ? launcher : d->prgname);
-		g_string_append_printf(exec_cmd, "--gapplication-app-id %s ", package_name);
+		g_autofree char *launch_id = atl_profile_app_id(package_name);
+		g_string_append_printf(exec_cmd, "--gapplication-app-id %s ", launch_id);
 		if (d->apk_main_activity_class)
 			g_string_append_printf(exec_cmd, "-l %s ", d->apk_main_activity_class);
 		if (d->window_width)
@@ -1006,7 +1014,7 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 			g_string_append_printf(exec_cmd, "-h %d ", d->window_height);
 		g_string_append_printf(exec_cmd, "%s", g_file_peek_path(dest));
 
-		gboolean dbus_activatable = install_dbus_service_file(package_name, exec_cmd->str);
+		gboolean dbus_activatable = install_dbus_service_file(launch_id, exec_cmd->str);
 
 		GString *desktop_entry = g_string_new("[Desktop Entry]\n"
 		                                      "Type=Application\n"
@@ -1024,10 +1032,11 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 			exit(ok ? 0 : 1);
 		}
 		struct dynamic_launcher_callback_data *cb_data = g_new(struct dynamic_launcher_callback_data, 1);
-		cb_data->desktop_file_id = g_strdup_printf("%s.desktop", package_name);
+		cb_data->desktop_file_id = g_strdup_printf("%s.desktop", launch_id);
 		cb_data->desktop_entry = g_string_free(desktop_entry, FALSE);
 		printf("installing %s\n\n%s\n", cb_data->desktop_file_id, cb_data->desktop_entry);
-		xdp_portal_dynamic_launcher_prepare_install(portal, NULL, app_label, icon_serialized, XDP_LAUNCHER_APPLICATION, NULL, TRUE, TRUE, NULL, dynamic_launcher_ready_callback, cb_data);
+		g_autofree char *launch_label = atl_profile_label(app_label);
+		xdp_portal_dynamic_launcher_prepare_install(portal, NULL, launch_label, icon_serialized, XDP_LAUNCHER_APPLICATION, NULL, TRUE, TRUE, NULL, dynamic_launcher_ready_callback, cb_data);
 		return;
 	}
 
@@ -1050,7 +1059,8 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 	const char *app_id = g_application_get_application_id(G_APPLICATION(app));
 	GdkToplevel *toplevel = GDK_TOPLEVEL(gtk_native_get_surface(GTK_NATIVE(window)));
 	if (GDK_IS_WAYLAND_TOPLEVEL(toplevel) && !d->apk_instrumentation_class && !strcmp(app_id, "com.example.demo_application")) {
-		gdk_wayland_toplevel_set_application_id(GDK_WAYLAND_TOPLEVEL(toplevel), package_name);
+		g_autofree char *launch_id = atl_profile_app_id(package_name);
+		gdk_wayland_toplevel_set_application_id(GDK_WAYLAND_TOPLEVEL(toplevel), launch_id);
 	}
 
 	update_config_for_window(GTK_WINDOW(window));
@@ -1191,6 +1201,10 @@ int main(int argc, char **argv)
 
 	libc_bio_set_apply_path_overrides_func(apply_path_overrides);
 
+	int profile_status = atl_profile_init(&argc, &argv);
+	if (profile_status)
+		return profile_status;
+
 	if (argc == 3 && !strcmp(argv[1], "--inspect"))
 		return inspect_command(argv[2]);
 	if (argc == 4 && !strcmp(argv[1], "--unpack-bundle"))
@@ -1221,7 +1235,8 @@ int main(int argc, char **argv)
 	    "  --list                              List installed packages as JSON\n"
 	    "  --inspect FILE.apk                  Describe an APK as JSON without running it\n"
 	    "  --install --no-portal FILE.apk      Install and write the menu entry directly, without the portal\n"
-	    "  --uninstall PACKAGE [--keep-data]   Remove an installed package, optionally retaining its data");
+	    "  --uninstall PACKAGE [--keep-data]   Remove an installed package, optionally retaining its data\n"
+	    "  --profile ID                        Use this Android profile (default: $ATL_PROFILE, else personal)");
 	g_application_set_option_context_summary(G_APPLICATION(app), "a translation layer for running android applications natively on Linux");
 
 	g_signal_connect(app, "activate", G_CALLBACK(activate), callback_data);

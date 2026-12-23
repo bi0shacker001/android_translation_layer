@@ -511,6 +511,7 @@ public class ProbeActivity extends Activity {
 		ProbeSettings.run(this); // tracker #1019 P12; SKIP unless the harness seeds settings
 		ProbeGamepad.run(this); // tracker #1019 P7; gamepad_device SKIPs without a virtual pad
 		ProbeConfig.run(this); // tracker #1019 P9: rotation letterbox and picture-in-picture
+		ProbeProfile.run(this);
 	}
 
 	String alarm(boolean cancel) throws Throwable {

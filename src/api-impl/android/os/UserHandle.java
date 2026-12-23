@@ -124,6 +124,9 @@ public final class UserHandle {
 	 * @hide
 	 */
 	public static final int getUserId(int uid) {
+		// ATL hands apps a fake uid (Process.myUid); that uid belongs to this process's Android profile.
+		if (uid == Process.myUid())
+			return myUserId();
 		if (MU_ENABLED) {
 			return uid / PER_USER_RANGE;
 		} else {
@@ -135,7 +138,7 @@ public final class UserHandle {
 	 * @hide
 	 */
 	public static final int getCallingUserId() {
-		return 1000; // FIXME
+		return myUserId(); // only this process's own profile ever calls in
 	}
 
 	/**
@@ -190,7 +193,36 @@ public final class UserHandle {
 	 * @hide
 	 */
 	public static final int myUserId() {
-		return 1000;
+		// 0 in the personal profile, the profile record's userId elsewhere (doc/Profiles.md)
+		return android.atl.ATLProfile.userId();
+	}
+
+	/**
+	 * Returns the user handle for a given uid.
+	 */
+	public static UserHandle getUserHandleForUid(int uid) {
+		return of(getUserId(uid));
+	}
+
+	/**
+	 * Returns the user handle for a given user id.
+	 */
+	public static UserHandle of(int userId) {
+		return userId == USER_OWNER ? OWNER : new UserHandle(userId);
+	}
+
+	/**
+	 * @hide
+	 */
+	public boolean isOwner() {
+		return mHandle == USER_OWNER;
+	}
+
+	/**
+	 * @hide In ATL the personal profile plays the system user.
+	 */
+	public boolean isSystem() {
+		return mHandle == USER_OWNER;
 	}
 
 	/**

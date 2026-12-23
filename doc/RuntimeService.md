@@ -78,6 +78,9 @@ one that has not finished; a cancelled install leaves the previous version in pl
 - `payload` depends on the service: `uri` (s) for `atl.intent.view`; `intent_json` (s)
   for `atl.intent.send` and `atl.intent.start`; `mime` (s) for `atl.clipboard.paste`;
   `apk` (h) and `install_options` (a{sv}) for `atl.install`.
+  `intent_json` is one JSON object with `action` (s), `component` (s, `package/class` as
+  Android's `ComponentName.flattenToString`), `categories` (array of s) and `data` (s, a URI),
+  each present only when the intent has it; extras are added by the piece that needs them.
 - `decision`: `allow` (the service did it; `result` may hold `data` (ay) for a paste),
   `deny`, or `cancelled` (the person closed the question). The service evaluates the
   rule set of the source profile's `securityProfile`; `ask` rules show the question

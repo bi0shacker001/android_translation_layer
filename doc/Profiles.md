@@ -74,6 +74,13 @@ profile base) and `_apks_/`. ATL reads them.
 - With a profile other than `personal`, ATL uses `<base>/profiles/<id>/` wherever it used
   `<base>` before, including `--install`, `--list`, `--uninstall` and `--inspect`'s
   installed-copy lookup.
+- ATL does that by setting `ANDROID_APP_DATA_DIR` to the profile base for its own process and
+  `ATL_PROFILE` to the id (also in `personal`), so code in ATL and child processes see one
+  answer. Outside `personal` it also sets `ATL_DATA_ROOT` to the data root; an ATL process
+  that finds `ATL_DATA_ROOT` takes the data root from it instead of `ANDROID_APP_DATA_DIR`. Menu entries and D-Bus service files it writes for a profile other than `personal`
+  start ATL with `ATL_PROFILE=<id>` and the data root as it was given, never the profile base.
+- A profile other than `personal` needs both its profile base and its record; either missing
+  is "no such profile" (status 2).
 
 ## Application and window id
 
