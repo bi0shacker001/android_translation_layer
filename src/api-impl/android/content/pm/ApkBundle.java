@@ -81,7 +81,7 @@ public final class ApkBundle {
 	 * Unpack a bundle into dest (which must exist and be empty). Splits whose native code
 	 * is only for other CPUs are left out. withObb false lists OBB files without writing them.
 	 */
-	static Unpacked unpack(File bundle, File dest, boolean withObb) throws IOException {
+	static Unpacked unpack(File bundle, File dest, boolean withObb) throws Exception {
 		Unpacked result = new Unpacked();
 		String lower = bundle.getName().toLowerCase();
 		result.kind = lower.endsWith(".xapk") ? "xapk" : lower.endsWith(".apkm") ? "apkm" : lower.endsWith(".apks") ? "apks" : "bundle";
