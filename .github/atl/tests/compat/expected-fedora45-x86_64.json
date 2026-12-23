@@ -45,16 +45,24 @@
   "t1.data_dir_peer": "pass",
   "t1.data_dir_probe": "pass",
   "t1.data_dir_v2_peer": "pass",
+  "t1.inspect": "pass",
+  "t1.inspect_rejects_non_apk": "pass",
   "t1.install_peer": "pass",
   "t1.install_probe": "pass",
   "t1.install_v2_peer": "pass",
   "t1.list": "pass",
   "t1.list_after_uninstall": "pass",
+  "t1.menu_entry": "pass",
+  "t1.menu_entry_removed": "pass",
   "t1.uninstall": "pass",
   "t1.uninstall_keep_data": "pass",
   "t2.grants_honoured": "pass",
   "t2.permission_prompt": "pass",
-  "t2.probe_finished": "pass"
+  "t2.probe_finished": "pass",
+  "t4.manager_app": "pass",
+  "t4.manager_install": "pass",
+  "t4.manager_installed": "pass",
+  "t4.manager_list": "pass"
  },
  "target": "fedora45-x86_64"
 }

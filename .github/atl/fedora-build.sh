@@ -169,3 +169,5 @@ dnf -y --use-host-config --installroot "$install_root" --releasever=45 --setopt=
 grep -qi 'usage' out/installed-cli-help.txt
 cp "${rpm_file[0]}" out/
 (cd out && sha256sum ./*.rpm > sha256sums.txt)
+# In the log too, so a repository pin can be written without downloading the artifact.
+cat out/sha256sums.txt
