@@ -515,6 +515,8 @@ public class ProbeActivity extends Activity {
 		ProbeSensors.run(this); // P10 sensors, tracker #1019
 		ProbeShare.run(this); // tracker #1019 P11: clipboard round trips, folder grants, MediaStore insert
 		ProbeCamera.run(this); // tracker #1019 P8: no-camera and denied paths; frames need a camera
+		ProbeGmsCaller.run(this); // tracker #1019 P20a: caller lookup for microG, gstub meta-data
+		ProbeParcel.run(this); // tracker #1019 P20a: Android parcel flags, WorkSource, binder liveness
 	}
 
 	String alarm(boolean cancel) throws Throwable {

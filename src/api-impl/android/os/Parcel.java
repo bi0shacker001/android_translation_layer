@@ -594,7 +594,7 @@ public class Parcel {
 		int len = array == null ? -1 : array.length;
 		writeInt(len);
 		for (int i = 0; i < len; i++) {
-			writeBoolean(array[i] != null);
+			writeInt(array[i] != null ? 1 : 0);
 			if (array[i] != null)
 				array[i].writeToParcel(this, flags);
 		}
@@ -605,7 +605,7 @@ public class Parcel {
 		if (array.length != size)
 			throw new RuntimeException("array length mismatch");
 		for (int i = 0; i < size; i++) {
-			if (readBoolean())
+			if (readInt() != 0)
 				array[i] = creator.createFromParcel(this);
 			else
 				array[i] = null;
@@ -618,17 +618,33 @@ public class Parcel {
 			return null;
 		Object[] array = creator.newArray(size);
 		for (int i = 0; i < size; i++) {
-			if (readBoolean())
+			if (readInt() != 0)
 				array[i] = creator.createFromParcel(this);
 		}
 		return array;
+	}
+
+	// Presence flags of typed arrays, lists and objects are 4-byte ints, as Android writes them:
+	// Google's SafeParcel writers put an int (the item size) there and read it back through these
+	// methods (tracker #1019 P20a).
+	public final <T extends Parcelable> void writeTypedObject(T value, int flags) {
+		if (value != null) {
+			writeInt(1);
+			value.writeToParcel(this, flags);
+		} else {
+			writeInt(0);
+		}
+	}
+
+	public final <T> T readTypedObject(Parcelable.Creator<T> creator) {
+		return readInt() != 0 ? creator.createFromParcel(this) : null;
 	}
 
 	public void writeTypedList(List<Parcelable> list) {
 		int len = list == null ? -1 : list.size();
 		writeInt(len);
 		for (int i = 0; i < len; i++) {
-			writeBoolean(list.get(i) != null);
+			writeInt(list.get(i) != null ? 1 : 0);
 			if (list.get(i) != null)
 				list.get(i).writeToParcel(this, 0);
 		}
@@ -638,7 +654,7 @@ public class Parcel {
 		int size = readInt();
 		list.clear();
 		for (int i = 0; i < size; i++) {
-			if (readBoolean())
+			if (readInt() != 0)
 				list.add(creator.createFromParcel(this));
 			else
 				list.add(null);
@@ -651,7 +667,7 @@ public class Parcel {
 			return null;
 		ArrayList<Parcelable> list = new ArrayList<>(size);
 		for (int i = 0; i < size; i++) {
-			if (readBoolean())
+			if (readInt() != 0)
 				list.add(creator.createFromParcel(this));
 			else
 				list.add(null);
