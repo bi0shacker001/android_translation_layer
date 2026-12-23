@@ -2717,7 +2717,11 @@ public class PackageManager {
 	 * @return Drawable Image of the icon.
 	 */
 	public Drawable getDefaultActivityIcon() {
-		return null;
+		try {
+			return android.content.res.Resources.getSystem().getDrawable(android.R.mipmap.sym_def_app_icon, null);
+		} catch (android.content.res.Resources.NotFoundException e) {
+			return null;
+		}
 	}
 
 	/**
@@ -2735,7 +2739,15 @@ public class PackageManager {
 		ATLLoadedApp app = ATLLoadedAppManager.getAppFromPackageName(info.packageName);
 		if (app == null)
 			return null;
-		return app.default_resources.getDrawable(info.icon, app.getDefaultTheme());
+		// As documented above: an app without an icon of its own gets the default one.
+		if (info.icon != 0) {
+			try {
+				return app.default_resources.getDrawable(info.icon, app.getDefaultTheme());
+			} catch (android.content.res.Resources.NotFoundException e) {
+				// fall through
+			}
+		}
+		return getDefaultActivityIcon();
 	}
 
 	/**

@@ -873,6 +873,12 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 				/* the icon is a generalized Drawable, let's render it into an SVG */
 				_SET_STATIC_BOOL_FIELD(_CACHED_CLASS(VectorDrawable), "direct_draw_override", true);
 				GdkPaintable *icon_paintable = _PTR(J__Application__get_app_icon_paintable(env, application_object));
+				if ((*env)->ExceptionCheck(env)) {
+					(*env)->ExceptionDescribe(env);
+					icon_paintable = NULL;
+				}
+				if (!icon_paintable)
+					goto no_icon; // the menu entry is made without an icon
 				GString *svg_string = g_string_new("");
 				cairo_surface_t *svg_surface = cairo_svg_surface_create_for_stream(cairo_write_func_gstring, svg_string, 108, 108);
 				cairo_t *cr = cairo_create(svg_surface);
@@ -892,6 +898,7 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 				g_object_unref(icon);
 				g_bytes_unref(icon_bytes);
 			}
+		no_icon:;
 		}
 
 		g_autofree char *dest_name = g_strdup_printf("%s.apk", package_name);

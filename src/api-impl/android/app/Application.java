@@ -30,7 +30,8 @@ public class Application extends ContextWrapper {
 
 	@Export
 	private long get_app_icon_paintable() {
-		return getPackageManager().getApplicationIcon(this.get_atl_loaded_app().pkg.applicationInfo).paintable;
+		android.graphics.drawable.Drawable icon = getPackageManager().getApplicationIcon(this.get_atl_loaded_app().pkg.applicationInfo);
+		return icon != null ? icon.paintable : 0;
 	}
 
 	@Export
