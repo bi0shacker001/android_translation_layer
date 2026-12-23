@@ -23,7 +23,10 @@ Kirigami.ApplicationWindow {
         pageStack.push(Qt.resolvedUrl("AppPage.qml"), { packageName: packageName, askUninstall: askUninstall })
     }
 
-    Component.onCompleted: {
+    // After the first page is in place, so a pushed page lands in the scene.
+    Component.onCompleted: Qt.callLater(openStart)
+
+    function openStart() {
         if (startFile)
             openFile(startFile)
         else if (startApp)

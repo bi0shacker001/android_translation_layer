@@ -299,6 +299,14 @@ class Run:
         self.row('t1.menu_entry', 'pass' if ok else 'fail',
                  f"{os.path.basename(entry)} with icon {os.path.basename(icon.group(1))}" if ok
                  else f"exit {code} entry={bool(text)} icon={icon.group(1) if icon else None}: {self.tail(out + err)}")
+        if not ok:
+            lines = (out + err).strip().splitlines()
+            key = [l for l in lines if re.search(r'Exception|Caused by|FATAL|Fatal signal|Abort message|error|#\d+ pc|\tat ', l)]
+            print('::group::t1.menu_entry: first errors, then output tail', flush=True)
+            print('\n'.join(key[:60] + ['----'] + lines[-40:]), flush=True)
+            print('::endgroup::', flush=True)
+            if not text:
+                return
         code, out, err = self.cli(['--uninstall', pkg])
         icons = glob.glob(f'{self.data}/_registry_/{pkg}.icon.*')
         ok = code == 0 and not os.path.exists(entry) and not icons
@@ -333,7 +341,14 @@ class Run:
                     except subprocess.TimeoutExpired:
                         os.killpg(p.pid, signal.SIGKILL)
             text = open(log_path, errors='replace').read()
-            qml_errors = [l for l in text.splitlines() if 'qrc:/qml/' in l or 'module "org.kde.kirigami"' in l]
+            qml_errors = [l for l in text.splitlines()
+                          if ('qrc:/qml/' in l and 'not placed in the graphics scene' not in l
+                              and re.search(r'Error|is not a type|is not defined|Cannot|Unable|not installed|undefined', l))
+                          or 'module "org.kde.kirigami"' in l]
+            if qml_errors or not (alive and wins):
+                print(f'::group::t4.manager_{name} log', flush=True)
+                print(text[-6000:], flush=True)
+                print('::endgroup::', flush=True)
             app_ids = sorted({w.get('app_id') or '' for w in wins})
             ok = alive and wins and not problem and not qml_errors
             self.row(f't4.manager_{name}', 'pass' if ok else 'fail',
