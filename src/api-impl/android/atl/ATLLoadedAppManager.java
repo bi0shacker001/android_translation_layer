@@ -94,6 +94,9 @@ public final class ATLLoadedAppManager {
 			pkg = packageParser.parsePackage(installed_apk_location,
 			                                 installed_apk_location.getPath(), new DisplayMetrics(), 0);
 			if (pkg != null) {
+				// Same as loadApplication, so PackageInfo.applicationInfo.sourceDir is the real APK.
+				pkg.applicationInfo.sourceDir = installed_apk_location.getPath();
+				pkg.applicationInfo.publicSourceDir = installed_apk_location.getPath();
 				packageParser.collectCertificates(pkg, 0);
 				if (ATLLoadedApp.play_services.contains(packageName)) {
 					ATLSigHelper.addGMSSignatures(pkg);

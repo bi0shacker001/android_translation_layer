@@ -2093,7 +2093,17 @@ public class PackageManager {
 	 * id, or null if there are no known packages with the given id.
 	 */
 	public String[] getPackagesForUid(int uid) {
-		return null;
+		// ATL runs one app per process and hands it one fake uid (Process.myUid), which is also what
+		// Binder.getCallingUid reports for every in-process call. Code loaded into the app, such as
+		// microG's GmsCore, identifies its caller this way (tracker #1019 P20a).
+		String caller = callerPackageForUid(uid);
+		return caller == null ? null : new String[] {caller};
+	}
+
+	private static String callerPackageForUid(int uid) {
+		if (uid != android.os.Binder.getCallingUid() && uid != android.os.Process.myUid())
+			return null;
+		return ATLLoadedApp.getPrimaryApplication().pkg.packageName;
 	}
 
 	/**
@@ -2108,7 +2118,8 @@ public class PackageManager {
 	 * user id is not currently assigned.
 	 */
 	public String getNameForUid(int uid) {
-		return "example user";
+		// An app uid without a sharedUserId is named after its package, as on Android.
+		return callerPackageForUid(uid);
 	}
 
 	/**

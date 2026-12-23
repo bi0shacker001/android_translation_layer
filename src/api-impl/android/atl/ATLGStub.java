@@ -23,6 +23,8 @@ final class ATLGStub {
 		pkg.applicationInfo.metaData.putInt(
 		    "com.google.android.gms.version",
 		    GOOGLE_PLAY_SERVICES_VERSION_INT);
+		// getApplicationInfo(GET_META_DATA) answers from mAppMetaData, as for parsed packages.
+		pkg.mAppMetaData = pkg.applicationInfo.metaData;
 		pkg.applicationInfo.sourceDir = ATLPaths.gstub_jar.getPath();
 		ATLSigHelper.addGMSSignatures(pkg);
 		pkg.applicationInfo.flags = ApplicationInfo.FLAG_SYSTEM;
