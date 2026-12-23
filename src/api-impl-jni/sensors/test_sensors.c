@@ -5,6 +5,7 @@
 #include "sensor_backend.h"
 #include "sensor_proxy.h"
 
+#include <glib/gstdio.h>
 #include <math.h>
 #include <string.h>
 #include <sys/socket.h>
