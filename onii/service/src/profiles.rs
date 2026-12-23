@@ -142,15 +142,16 @@ impl Profiles {
         }
     }
 
-    /// Ids of every profile, `personal` first, then by creation time and id.
+    /// Ids of every profile, `personal` first, then in the order they were made (user ids
+    /// only ever grow, so they order profiles even when two were made in the same second).
     pub fn ids(&self) -> Vec<String> {
-        let mut others: Vec<(String, String)> = fsutil::names_with_suffix(&self.layout.profiles_dir(), ".json")
+        let mut others: Vec<(u64, String)> = fsutil::names_with_suffix(&self.layout.profiles_dir(), ".json")
             .into_iter()
             .filter(|id| id != PERSONAL && self.exists(id))
             .map(|id| {
-                let created =
-                    self.get(&id).ok().and_then(|m| str_field(&m, "created").map(str::to_string)).unwrap_or_default();
-                (created, id)
+                let user_id =
+                    self.get(&id).ok().and_then(|m| m.get("userId").and_then(Value::as_u64)).unwrap_or(u64::MAX);
+                (user_id, id)
             })
             .collect();
         others.sort();
