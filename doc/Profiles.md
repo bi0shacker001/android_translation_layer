@@ -108,8 +108,58 @@ other than `personal` are named `<App label> (<profile name>)` and carry
 ## Shared storage
 
 `<profile base>/storage/` is the profile's external storage (`Environment.getExternalStorageDirectory()`
-and friends). Host folders are added to it only by grant (tracker#1019 piece P11); the
-grant format is specified here when that piece is built.
+and friends), created on first use. `MediaStore` indexes it, and new items an app adds
+through `MediaStore` go there (`Pictures/`, `Movies/`, `Music/`, `Download/`, `Documents/`
+by default), unless the item's first relative-path part names one of the app's writable
+folder grants, in which case it goes into that host folder. `Android/data/` and
+`Android/obb/` inside it are not indexed; a folder with a `.nomedia` file is left out of
+the image, video and audio collections. Symbolic links are never followed.
+
+### Folder grants `<profile base>/_registry_/<package>.folders.json`, version 1
+
+Host folders reach an app only by grant, and a grant is **per app**, not per profile.
+
+```json
+{
+  "version": 1,
+  "folders": [
+    {"name": "Pictures", "path": "/run/user/1000/doc/1a2b3c4d/Pictures", "documentId": "1a2b3c4d", "writable": false}
+  ]
+}
+```
+
+- Written by the Android apps window (Screen C, "Folders") after the person picks a
+  folder through the document portal; ATL only reads it. Writers replace it atomically.
+- `path`: the folder's resolved path (the document portal path in normal use). Entries
+  whose path is not absolute or not an existing directory are ignored.
+- `name`: shown to the app as the folder's name and bucket (`MediaStore`
+  `relative_path` starts with it); defaults to the last part of `path`.
+- `documentId`: the portal document id, so the grant can be revoked and re-resolved.
+- `writable`: whether the app may add, change or delete files there. Default false.
+- `MediaStore` answers from the profile's shared storage plus this app's granted
+  folders; files keep their real path in `_data`. ATL makes no links in shared storage
+  for grants, so another app in the profile does not see them. The sandbox (tracker#1019
+  P4) binds each granted `path` into that one app's sandbox.
+- No file, an unreadable file, a symbolic link or another `version` means no grants.
+
+## Clipboard
+
+- ATL offers every clip it copies with the extra MIME type
+  `application/x-rainbow-android-profile`, whose value is the profile id it was copied in.
+  A clip without it was copied on the host.
+- In `personal`, clips are offered in their normal forms (text, HTML, images, URI lists),
+  so host apps paste them as before. In any other profile, the clip is offered only as
+  `application/x-rainbow-android-clip` (ATL's packed form: version, count, then each
+  MIME type and its bytes) beside the profile marker, so host apps see nothing to paste.
+  This keeps profile clips out of host apps' paste menus; it is not a hard wall, because
+  the packed form is still on the desktop clipboard. A hard wall needs the runtime
+  service to hold cross-profile clips.
+- Pasting a clip from the same profile is always allowed, and so is `personal` pasting
+  from the host (ATL's behaviour before profiles; every shipped rule set allows it). Any
+  other paste across a boundary sends `atl.clipboard.paste` (target: the source profile,
+  or `host`; payload `mime`); no runtime service means refused.
+- Copying out of a profile other than `personal` to the host has no service name yet;
+  until one is agreed, such clips never reach host apps in a readable form.
 
 ## Requests that cross a profile boundary
 

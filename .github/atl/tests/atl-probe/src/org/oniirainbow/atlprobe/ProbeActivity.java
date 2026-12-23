@@ -513,6 +513,7 @@ public class ProbeActivity extends Activity {
 		ProbeConfig.run(this); // tracker #1019 P9: rotation letterbox and picture-in-picture
 		ProbeProfile.run(this);
 		ProbeSensors.run(this); // P10 sensors, tracker #1019
+		ProbeShare.run(this); // tracker #1019 P11: clipboard round trips, folder grants, MediaStore insert
 	}
 
 	String alarm(boolean cancel) throws Throwable {
