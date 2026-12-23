@@ -933,7 +933,9 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 				g_string_append_printf(exec_cmd, "%s=%s ", envs[i], getenv(envs[i]));
 			}
 		}
-		g_string_append_printf(exec_cmd, "%s ", d->prgname);
+		// A packaging wrapper sets ATL_LAUNCHER to itself, so menu entries go through it.
+		const char *launcher = getenv("ATL_LAUNCHER");
+		g_string_append_printf(exec_cmd, "%s ", launcher && *launcher == '/' ? launcher : d->prgname);
 		g_string_append_printf(exec_cmd, "--gapplication-app-id %s ", package_name);
 		if (d->apk_main_activity_class)
 			g_string_append_printf(exec_cmd, "-l %s ", d->apk_main_activity_class);

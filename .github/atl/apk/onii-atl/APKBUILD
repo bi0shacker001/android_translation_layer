@@ -11,7 +11,8 @@ url="https://github.com/bi0shacker001/android_translation_layer"
 arch="x86_64 aarch64"
 license="GPL-3.0-only"
 # libopensles-standalone is not strictly required but some Android applications depend on it
-depends="libopensles-standalone"
+# kirigami and qt6-qtwayland: QML modules the Android apps window (tracker #1011) loads at run time.
+depends="libopensles-standalone kirigami qt6-qtwayland"
 provides="android-translation-layer=$pkgver-r$pkgrel"
 replaces="android-translation-layer"
 makedepends="
@@ -31,6 +32,8 @@ makedepends="
 	libsecret-dev
 	meson
 	openjdk17-jdk
+	qt6-qtbase-dev
+	qt6-qtdeclarative-dev
 	openxr-dev
 	speech-dispatcher-dev
 	vulkan-loader-dev
@@ -49,12 +52,17 @@ build() {
 	export ATL_BUILD_JARS="$srcdir/tool-deps/build-jars" PATH="$srcdir/tool-deps/tools:$PATH"
 	abuild-meson -Ddownload_tool_deps=false . output
 	meson compile -C output
+	# The Android apps window (tracker #1011).
+	abuild-meson onii/android-apps apps-output
+	meson compile -C apps-output
 }
 
 check() {
 	meson test --print-errorlogs -C output
+	QT_QPA_PLATFORM=offscreen meson test --print-errorlogs -C apps-output
 }
 
 package() {
 	DESTDIR="$pkgdir" meson install --no-rebuild -C output
+	DESTDIR="$pkgdir" meson install --no-rebuild -C apps-output
 }

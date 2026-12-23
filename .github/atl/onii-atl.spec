@@ -6,6 +6,8 @@ Summary: Experimental Android Translation Layer for Onii Rainbow
 License: GPL-3.0-only AND LicenseRef-ATL-Bundled-Components
 URL: https://github.com/bi0shacker001/android_translation_layer
 Source0: runtime.tar.gz
+# The Android apps window loads these QML modules at run time.
+Requires: kf6-kirigami qt6-qtdeclarative qt6-qtwayland
 %global debug_package %{nil}
 
 %description
@@ -23,15 +25,22 @@ cat > '%{buildroot}%{_bindir}/android-translation-layer' <<'WRAPPER'
 export LD_LIBRARY_PATH=/usr/lib64/onii-atl/lib:/usr/lib64/onii-atl/lib/art:/usr/lib64/onii-atl/lib/java/dex/android_translation_layer/natives
 # ART starts the compiler by the bare name "dex2oat" and cannot find it; without this every app runs
 # uncompiled and the boot image is never built.
-# --list and --uninstall are only recognised as the first argument, so they go through untouched.
+# Menu entries start apps through this wrapper, not the private binary, so they get the paths above.
+export ATL_LAUNCHER=/usr/bin/android-translation-layer
+# --list, --inspect and --uninstall are only recognised as the first argument, so they go through untouched.
 case "$1" in
---list|--uninstall) exec /usr/lib64/onii-atl/bin/android-translation-layer "$@" ;;
+--list|--inspect|--uninstall) exec /usr/lib64/onii-atl/bin/android-translation-layer "$@" ;;
 esac
 exec /usr/lib64/onii-atl/bin/android-translation-layer -X -Xcompiler:/usr/lib64/onii-atl/bin/dex2oat "$@"
 WRAPPER
 chmod 0755 '%{buildroot}%{_bindir}/android-translation-layer'
+ln -s ../%{_lib}/onii-atl/bin/rainbow-android-apps '%{buildroot}%{_bindir}/rainbow-android-apps'
+mkdir -p '%{buildroot}%{_datadir}/applications'
+mv '%{buildroot}%{_libdir}/onii-atl/share/applications/com.oniimediaworks.rainbow.AndroidApps.desktop' '%{buildroot}%{_datadir}/applications/'
 
 %files
 %license %{_licensedir}/%{name}
 %{_bindir}/android-translation-layer
+%{_bindir}/rainbow-android-apps
+%{_datadir}/applications/com.oniimediaworks.rainbow.AndroidApps.desktop
 %{_libdir}/onii-atl

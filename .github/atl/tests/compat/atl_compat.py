@@ -7,6 +7,7 @@ Starts a headless sway, then:
   T1  package lifecycle through the CLI (install, list, uninstall, keep data)
   T2  the atl-probe app, twice (API checks; the second run proves persistence)
   T3  each pinned test app for a fixed time (window mapped, alive, not blank)
+  T4  the Android apps window: list, install confirm and app page open and draw
 Writes results.json, summary.md, screenshots and logs to the output directory and
 exits 1 only when a result is worse than tests/compat/expected-<target>.json.
 """
@@ -304,6 +305,42 @@ class Run:
         self.row('t1.menu_entry_removed', 'pass' if ok else 'fail',
                  'menu entry and icon removed' if ok else f'exit {code} entry={os.path.exists(entry)} icons={icons}: {self.tail(out + err)}')
 
+    def t4_manager(self):
+        """The Android apps window (tracker #1011): each screen opens, draws and logs no QML errors."""
+        manager = shutil.which('rainbow-android-apps')
+        if not manager:
+            self.row('t4.manager_installed', 'fail', 'rainbow-android-apps not in PATH')
+            return
+        self.row('t4.manager_installed', 'pass', manager)
+        env = dict(self.env, QT_QPA_PLATFORM='wayland', QT_QUICK_BACKEND='software', QT_LOGGING_RULES='qt.qpa.*=false')
+        screens = (('list', []), ('install', [f'{self.fixtures_dir}/atl-probe.apk']), ('app', ['--app', PROBE_PKG]))
+        for name, args in screens:
+            log_path = f'{self.out}/logs/manager-{name}.log'
+            with open(log_path, 'w') as log:
+                p = subprocess.Popen([manager] + args, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+                wins = []
+                deadline = time.time() + 40
+                while time.time() < deadline and p.poll() is None and not wins:
+                    wins = [w for w in self.windows() if w.get('pid') == p.pid]
+                    time.sleep(0.5)
+                time.sleep(12)  # the list and --inspect each start ATL once
+                alive = p.poll() is None
+                screen, problem = self.screenshot(f'manager-{name}') if alive else (None, 'process exited')
+                if alive:
+                    os.killpg(p.pid, signal.SIGTERM)
+                    try:
+                        p.wait(10)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(p.pid, signal.SIGKILL)
+            text = open(log_path, errors='replace').read()
+            qml_errors = [l for l in text.splitlines() if 'qrc:/qml/' in l or 'module "org.kde.kirigami"' in l]
+            app_ids = sorted({w.get('app_id') or '' for w in wins})
+            ok = alive and wins and not problem and not qml_errors
+            self.row(f't4.manager_{name}', 'pass' if ok else 'fail',
+                     f'window {app_ids} drawn' if ok else
+                     f"alive={alive} windows={app_ids} problem={problem} qml: {' | '.join(qml_errors[:3])[:200]} {self.tail(text)}",
+                     screen)
+
     def t1_uninstall(self):
         installed = f'{self.data}/_installed_apks_/{PROBE_PKG}.apk'
         data = f'{self.data}/{PROBE_PKG}_'
@@ -406,7 +443,7 @@ def main():
     run.start_sway()
     try:
         for step in (lambda: run.t1_install(fixtures), lambda: run.t1_inspect(fixtures), run.t2_probe, run.t2_permission_prompt,
-                     run.t1_menu_entry, run.t1_uninstall, lambda: run.t3_apps(fixtures)):
+                     run.t1_menu_entry, run.t4_manager, run.t1_uninstall, lambda: run.t3_apps(fixtures)):
             try:
                 step()
             except Exception as e:

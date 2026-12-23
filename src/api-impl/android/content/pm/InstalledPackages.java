@@ -13,6 +13,7 @@ import java.nio.file.LinkOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.zip.ZipFile;
 
 final class InstalledPackages {
 	private InstalledPackages() {}
@@ -82,6 +83,17 @@ final class InstalledPackages {
 				json.name("label").value(label(info));
 				json.name("versionName").value(info.versionName);
 				json.name("versionCode").value(info.versionCode);
+				// Native-code folders, and whether any of them runs here (doc/PackageState.md).
+				List<String> abis;
+				try (ZipFile zip = new ZipFile(new File(ATLPaths.installed_apks_dir, info.packageName + ".apk"))) {
+					abis = ApkInspector.abis(zip);
+				}
+				String abi = ApkInspector.nativeAbi();
+				json.name("abis").beginArray();
+				for (String a : abis)
+					json.value(a);
+				json.endArray();
+				json.name("runsHere").value(abis.isEmpty() || (abi != null && abis.contains(abi)));
 				json.endObject();
 			}
 			json.endArray();

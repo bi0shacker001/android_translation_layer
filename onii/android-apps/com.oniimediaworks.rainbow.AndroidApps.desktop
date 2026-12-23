@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Android apps
+Comment=Install and manage Android apps
+Exec=rainbow-android-apps %f
+Icon=application-vnd.android.package-archive
+Categories=System;PackageManager;Qt;KDE;
+MimeType=application/vnd.android.package-archive;
+Keywords=apk;android;install;
+StartupNotify=true
+X-KDE-FormFactor=desktop;tablet;handset;
+X-Purism-FormFactor=Workstation;Mobile;

@@ -21,7 +21,8 @@ dnf -y install --setopt=install_weak_deps=False \
   'pkgconfig(wayland-protocols)' wayland-devel 'pkgconfig(webkitgtk-6.0)' \
   'pkgconfig(libsecret-1)' 'pkgconfig(speech-dispatcher)' 'pkgconfig(libselinux)' 'pkgconfig(openssl)' \
   'pkgconfig(expat)' 'pkgconfig(icu-uc)' 'pkgconfig(liblzma)' 'pkgconfig(zlib)' \
-  ffmpeg-free-devel valgrind-devel
+  ffmpeg-free-devel valgrind-devel \
+  qt6-qtbase-devel qt6-qtdeclarative-devel
 
 test -x "$JAVA_HOME/bin/javac"
 "$JAVA_HOME/bin/javac" -version
@@ -76,6 +77,13 @@ test -x "$prefix/bin/android-translation-layer"
 readelf -h "$prefix/bin/android-translation-layer"
 test -s "$prefix/lib/java/dex/android_translation_layer/api-impl.jar"
 test -s "$prefix/lib/java/dex/android_translation_layer/framework-res.apk"
+# The Android apps window (tracker #1011), into the same prefix; the spec links it into /usr/bin.
+meson setup "$work/apps-build" "$root/onii/android-apps" --prefix="$prefix" --libdir=lib
+meson compile -C "$work/apps-build" -j3
+meson test -C "$work/apps-build" --print-errorlogs
+meson install -C "$work/apps-build" --no-rebuild
+test -x "$prefix/bin/rainbow-android-apps"
+test -s "$prefix/share/applications/com.oniimediaworks.rainbow.AndroidApps.desktop"
 # Receipts and a Fedora-native install tree are build outputs. Do not publish
 # a DNF package or claim app compatibility from a successful compile.
 git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD > out/source-revision.txt

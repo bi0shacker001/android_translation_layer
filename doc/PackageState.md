@@ -92,4 +92,10 @@ Android app.
 - `installed` is present when the package is installed.
 - `verdict` is one of `install`, `update`, `reinstall`, `downgrade`,
   `signer-mismatch` (different or no signers than the installed copy) or `cannot-run`.
-  A manager must refuse `signer-mismatch`, and ask before `downgrade`.
+  A manager must refuse `signer-mismatch` and `downgrade`.
+
+## `--list`
+
+Prints a JSON array, one object per installed package: `packageName`, `label`,
+`versionName`, `versionCode`, `abis` (as in `--inspect`) and `runsHere` (false when the
+APK has native code but none for this machine).
