@@ -287,6 +287,49 @@ class Run:
         self.row('t1.inspect_rejects_non_apk', 'pass' if code != 0 and not out.strip() else 'fail',
                  f'exit {code}' + (f', stdout: {out[:80]}' if out.strip() else ''))
 
+    def t1_bundle(self):
+        """App bundles (tracker #1019, P15): an XAPK is inspected, installed with its split and OBB, run, removed."""
+        xapk = f'{self.fixtures_dir}/atl-probe-bundle.xapk'
+        pkg = PROBE_PKG + '.bundle'
+        if not os.path.isfile(xapk):
+            self.row('t1.bundle_fixture', 'fail', 'atl-probe-bundle.xapk not built')
+            return
+        code, out, err = self.cli(['--inspect', xapk])
+        try:
+            info = json.loads(out)
+        except Exception:
+            info = None
+        b = (info or {}).get('bundle') or {}
+        ok = (code == 0 and info and info.get('packageName') == pkg and b.get('kind') == 'xapk'
+              and b.get('splits') == ['config.en.apk'] and b.get('dropped') == ['config.mips64.apk']
+              and b.get('obb') == [f'main.1.{pkg}.obb'] and info.get('cannotRun') is None)
+        self.row('t1.bundle_inspect', 'pass' if ok else 'fail',
+                 f"splits {b.get('splits')}, dropped {b.get('dropped')}, obb {b.get('obb')}" if info
+                 else f'exit {code}: {self.tail(out + err)}')
+        installed = f'{self.data}/_installed_apks_'
+        obb = f'{self.data}/{pkg}_/Android/obb/{pkg}/main.1.{pkg}.obb'
+        code, out, err = self.cli(['--install-internal', xapk])
+        splits = sorted(os.listdir(f'{installed}/{pkg}.splits')) if os.path.isdir(f'{installed}/{pkg}.splits') else []
+        ok = code == 0 and os.path.isfile(f'{installed}/{pkg}.apk') and splits == ['config.en.apk'] and os.path.isfile(obb)
+        self.row('t1.bundle_install', 'pass' if ok else 'fail',
+                 f'{pkg}.apk, splits {splits}, OBB placed' if ok
+                 else f'exit {code} splits={splits} obb={os.path.isfile(obb)}: {self.tail(out + err)}')
+        if not ok:
+            print('::group::t1.bundle_install output', flush=True)
+            print((out + err)[-4000:], flush=True)
+            print('::endgroup::', flush=True)
+            return
+        seen = self.launch('bundle-run', f'{installed}/{pkg}.apk', PROBE_ACTIVITY, 120, until='ATLPROBE DONE')
+        lines = {m.group(1): (m.group(2), m.group(3).strip())
+                 for m in re.finditer(r'ATLPROBE (\S+) (PASS|FAIL|SKIP|INFO) ?([^\n]*)', seen['log'])}
+        for cid in ('bundle_split_asset', 'bundle_obb'):
+            st, detail = lines.get(cid, ('FAIL', 'not reported; ' + self.tail(seen['log'])))
+            self.row(f't1.{cid}', st.lower(), detail, seen['screen'])
+        code, out, err = self.cli(['--uninstall', pkg])
+        ok = code == 0 and not os.path.exists(f'{installed}/{pkg}.apk') and not os.path.exists(f'{installed}/{pkg}.splits')
+        self.row('t1.bundle_uninstall', 'pass' if ok else 'fail',
+                 'APK and splits removed' if ok else f'exit {code}: {self.tail(out + err)}')
+
     def t1_menu_entry(self):
         """--install --no-portal writes the menu entry and icon itself; --uninstall removes them."""
         pkg = self.peer
@@ -458,7 +501,7 @@ def main():
     run.start_sway()
     try:
         for step in (lambda: run.t1_install(fixtures), lambda: run.t1_inspect(fixtures), run.t2_probe, run.t2_permission_prompt,
-                     run.t1_menu_entry, run.t4_manager, run.t1_uninstall, lambda: run.t3_apps(fixtures)):
+                     run.t1_bundle, run.t1_menu_entry, run.t4_manager, run.t1_uninstall, lambda: run.t3_apps(fixtures)):
             try:
                 step()
             except Exception as e:

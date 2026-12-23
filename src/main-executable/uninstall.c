@@ -198,5 +198,8 @@ int uninstall_package(const char *base, const char *package, const char *label, 
 		return 1;
 	if (app >= 0 && !(keep_data ? remove_tree(app, "lib", TRUE) : remove_tree(root, data, TRUE)))
 		return 1;
+	g_autofree char *splits = g_strconcat(package, ".splits", NULL); // doc/PackageState.md, "App bundles"
+	if (!remove_tree(installed, splits, TRUE))
+		return 1;
 	return unlinkat(installed, name, 0) == 0 ? 0 : 1;
 }

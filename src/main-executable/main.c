@@ -13,6 +13,7 @@
 
 #include "actions.h"
 #include "uninstall.h"
+#include "bundle.h"
 #include "back_button.h"
 #include "libc_bio_path_overrides.h"
 
@@ -543,6 +544,27 @@ static int inspect_command(const char *file)
 	return write_output(env, output, bytes) ? 0 : 1;
 }
 
+// Unpack an app bundle into an empty directory (internal; used by bundle.c). Prints one line
+// per file: "base PATH", "split PATH", "obb PATH", "dropped NAME".
+static int unpack_bundle_command(const char *file, const char *dir)
+{
+	g_autofree char *base = NULL;
+	int output;
+	g_autofree char *path = g_canonicalize_filename(file, NULL);
+	g_autofree char *dest = g_canonicalize_filename(dir, NULL);
+	JNIEnv *env = cli_vm(&base, &output);
+	if (!env)
+		return 1;
+	jclass cls = (*env)->FindClass(env, "android/content/pm/ApkBundle");
+	jmethodID unpack = cls ? (*env)->GetStaticMethodID(env, cls, "unpackCommand", "(Ljava/lang/String;Ljava/lang/String;)[B") : NULL;
+	jbyteArray bytes = unpack ? (*env)->CallStaticObjectMethod(env, cls, unpack, _JSTRING(path), _JSTRING(dest)) : NULL;
+	if ((*env)->ExceptionCheck(env) || !bytes) {
+		(*env)->ExceptionDescribe(env);
+		return 1;
+	}
+	return write_output(env, output, bytes) ? 0 : 1;
+}
+
 // Parse installed manifests in a framework-only VM. Keep native and Java
 // diagnostics off stdout so it contains exactly one JSON document.
 static int package_command(const char *package, gboolean keep_data, gboolean confirm)
@@ -650,8 +672,6 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 			exit(1);
 		}
 	}
-	char *apk_classpath = g_strjoinv(":", apk_classpaths);
-	g_free(apk_classpaths);
 
 	dex_install_dir = dex_directory();
 
@@ -677,6 +697,29 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 	// by filename until the manifest supplies the package during install.
 	g_autoptr(GFile) installed_dir = g_file_new_build_filename(app_data_dir_base, "_installed_apks_", NULL);
 	g_autofree char *legacy_dir = g_strdup_printf("%s/%s_", app_data_dir_base, apk_name);
+
+	// App bundles and split APKs (doc/PackageState.md, "App bundles"): the base APK comes
+	// first, its splits after it; ATL loads them all as one app.
+	struct bundle *bundle = NULL;
+	g_autoptr(GPtrArray) apk_list = g_ptr_array_new();
+	if (nfiles == 1 && bundle_is_bundle_path(apk_classpaths[0])) {
+		bundle = bundle_open(apk_classpaths[0]);
+		if (!bundle)
+			exit(1);
+		for (guint i = 0; i < bundle->apks->len; i++)
+			g_ptr_array_add(apk_list, bundle->apks->pdata[i]);
+	} else {
+		for (int i = 0; i < nfiles; i++)
+			g_ptr_array_add(apk_list, apk_classpaths[i]);
+		if (nfiles == 1 && !d->install && !d->install_internal && g_file_has_parent(files[0], installed_dir) &&
+		    g_str_has_suffix(apk_name, ".apk") && strlen(apk_name) > 4) {
+			g_autofree char *id = g_strndup(apk_name, strlen(apk_name) - 4);
+			bundle_add_installed_splits(g_file_peek_path(installed_dir), id, apk_list);
+		}
+	}
+	g_ptr_array_add(apk_list, NULL);
+	char *apk_classpath = g_strjoinv(":", (char **)apk_list->pdata);
+	g_autoptr(GFile) base_file = g_file_new_for_path(apk_list->pdata[0]);
 	if (!d->install && !d->install_internal && g_file_has_parent(files[0], installed_dir) &&
 	    g_str_has_suffix(apk_name, ".apk") && strlen(apk_name) > 4) {
 		g_autofree char *id = g_strndup(apk_name, strlen(apk_name) - 4);
@@ -913,11 +956,19 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 		}
 
 		printf("installing %s to %s\n", apk_name, g_file_peek_path(dest));
-		if (!g_file_equal(files[0], dest) &&
-		    !g_file_copy(files[0], dest, G_FILE_COPY_OVERWRITE, NULL, NULL, NULL, &err)) {
-			fprintf(stderr, "error copying apk: %s\n", err->message);
-			exit(1);
+		if (!g_file_equal(base_file, dest)) {
+			if (!g_file_copy(base_file, dest, G_FILE_COPY_OVERWRITE, NULL, NULL, NULL, &err)) {
+				fprintf(stderr, "error copying apk: %s\n", err->message);
+				exit(1);
+			}
+			// Replace the installed splits (none for a single APK) and add OBB files.
+			g_autofree char *obb_dir = g_strdup_printf("%s/%s_/Android/obb/%s", app_data_dir_base, package_name, package_name);
+			if (!bundle_install(g_file_peek_path(installed_dir), package_name, (char **)apk_list->pdata + 1,
+			                    apk_list->len - 2, bundle ? bundle->obbs : NULL, obb_dir))
+				exit(1);
 		}
+		bundle_free(bundle);
+		bundle = NULL;
 
 		g_autofree char *dir = g_strdup_printf("%s/%s_", app_data_dir_base, package_name);
 		migrate_app_data(legacy_dir, dir);
@@ -1142,6 +1193,8 @@ int main(int argc, char **argv)
 
 	if (argc == 3 && !strcmp(argv[1], "--inspect"))
 		return inspect_command(argv[2]);
+	if (argc == 4 && !strcmp(argv[1], "--unpack-bundle"))
+		return unpack_bundle_command(argv[2], argv[3]);
 	if (argc > 1 && (!strcmp(argv[1], "--list") || !strcmp(argv[1], "--uninstall") ||
 	                 !strcmp(argv[1], "--confirm-uninstall") || !strcmp(argv[1], "--keep-data") ||
 	                 g_str_has_prefix(argv[1], "--uninstall=")))

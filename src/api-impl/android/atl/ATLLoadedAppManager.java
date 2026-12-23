@@ -129,7 +129,16 @@ public final class ATLLoadedAppManager {
 			String apk_path = installed_apk_location.getPath();
 			String lib_path = installed_lib_location.isDirectory() ? installed_lib_location.getPath() : null;
 			try {
-				app = ATLLoadedApp.loadFromPath(apk_path, lib_path, apk_path);
+				// Installed split APKs load after the base (doc/PackageState.md, "App bundles").
+				String class_path = apk_path;
+				File[] splits = new File(ATLPaths.installed_apks_dir, packageName + ".splits").listFiles();
+				if (splits != null) {
+					java.util.Arrays.sort(splits);
+					for (File split : splits)
+						if (split.getName().endsWith(".apk") && split.isFile())
+							class_path += File.pathSeparator + split.getPath();
+				}
+				app = ATLLoadedApp.loadFromPath(apk_path, lib_path, class_path);
 				app.pkg.applicationInfo.nativeLibraryDir = lib_path;
 				app.pkg.applicationInfo.sourceDir = apk_path;
 				Slog.i(TAG, "loadApplication(\"" + packageName + "\")");

@@ -50,6 +50,45 @@ cp "$work/peer-base.apk" "$work/peer-unsigned.apk"
 # apksigner wants a JAR signature for API levels below 24, so check it as an API 24 app.
 "$bt/apksigner" verify --verbose --min-sdk-version 24 "$out/atl-probe-peer.apk" | head -5
 
+# --- app bundle (tracker #1019, P15) ---
+# The probe again as org.oniirainbow.atlprobe.bundle, shipped as an XAPK: base APK (not named
+# base.apk, so ATL must find it by its code), a configuration split with an asset, a split
+# with native code for a CPU that never exists here (must be left out), and an OBB file.
+bpkg=org.oniirainbow.atlprobe.bundle
+b="$work/bundle"; mkdir -p "$b/assets" "$b/x/lib/mips64" "$b/xapk/Android/obb/$bpkg"
+"$bt/aapt2" link -I "$platform" --manifest "$probe/AndroidManifest.xml" -R "$work/res.zip" \
+  --rename-manifest-package "$bpkg" -o "$b/base-res.apk"
+cp "$b/base-res.apk" "$b/base-unsigned.apk"
+(cd "$work/dex" && zip -q -j "$b/base-unsigned.apk" classes.dex)
+split_manifest() {
+  cat > "$b/$1.xml" <<XML
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$bpkg" split="$1">
+  <application android:hasCode="false" />
+</manifest>
+XML
+}
+split_manifest config.en
+echo split-ok > "$b/assets/atl_split_probe.txt"
+"$bt/aapt2" link -I "$platform" --manifest "$b/config.en.xml" -A "$b/assets" -o "$b/config.en-unsigned.apk"
+split_manifest config.mips64
+"$bt/aapt2" link -I "$platform" --manifest "$b/config.mips64.xml" -o "$b/config.mips64-unsigned.apk"
+printf 'not a real library\n' > "$b/x/lib/mips64/libatlprobe.so"
+(cd "$b/x" && zip -q -0 "$b/config.mips64-unsigned.apk" lib/mips64/libatlprobe.so)
+for n in base config.en config.mips64; do
+  "$bt/zipalign" -p -f 4 "$b/$n-unsigned.apk" "$b/$n-aligned.apk"
+  "$bt/apksigner" sign --ks "$work/probe.jks" --ks-pass pass:atlprobe --key-pass pass:atlprobe \
+    --v1-signing-enabled true --v2-signing-enabled true --min-sdk-version 23 \
+    --out "$b/$n.apk" "$b/$n-aligned.apk"
+done
+cp "$b/base.apk" "$b/xapk/$bpkg.apk"
+cp "$b/config.en.apk" "$b/config.mips64.apk" "$b/xapk/"
+echo obb-ok > "$b/xapk/Android/obb/$bpkg/main.1.$bpkg.obb"
+printf '{"package_name":"%s","split_apks":[{"file":"%s.apk","id":"base"},{"file":"config.en.apk","id":"config.en"},{"file":"config.mips64.apk","id":"config.mips64"}]}\n' \
+  "$bpkg" "$bpkg" > "$b/xapk/manifest.json"
+rm -f "$out/atl-probe-bundle.xapk"
+(cd "$b/xapk" && zip -q -r "$out/atl-probe-bundle.xapk" manifest.json *.apk Android)
+unzip -l "$out/atl-probe-bundle.xapk"
+
 # --- upstream test apps, pinned ---
 commit=$(sed -n 's/^commit //p' "$here/compat/fixtures.txt")
 python3 - "$here/compat/fixtures.txt" "$out" "$bt/aapt2" "$commit" <<'PY'

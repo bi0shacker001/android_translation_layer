@@ -179,6 +179,30 @@ final class ApkInspector {
 		File file = new File(path);
 		if (!file.isFile())
 			throw new IOException("Not a file: " + path);
+		if (!ApkBundle.isBundle(file))
+			return inspect(path, file, null);
+		// An app bundle (doc/PackageState.md, "App bundles"): describe its base APK, with the
+		// native code of the splits that would be installed. OBB files are listed, not unpacked.
+		File tmp = File.createTempFile("atl-inspect-", "");
+		if (!tmp.delete() || !tmp.mkdir())
+			throw new IOException("Cannot make a temporary directory");
+		try {
+			ApkBundle.Unpacked bundle = ApkBundle.unpack(file, tmp, false);
+			return inspect(bundle.apks.get(0).getPath(), file, bundle);
+		} finally {
+			deleteTree(tmp);
+		}
+	}
+
+	private static void deleteTree(File file) {
+		File[] children = file.listFiles();
+		if (children != null)
+			for (File child : children)
+				deleteTree(child);
+		file.delete();
+	}
+
+	private static byte[] inspect(String path, File file, ApkBundle.Unpacked bundle) throws Exception {
 		PackageInfo info = PackageManager.readArchive(path, PackageManager.GET_SIGNATURES | PackageManager.GET_PERMISSIONS);
 		if (info == null)
 			throw new IOException("Not an Android app: " + path);
@@ -186,9 +210,18 @@ final class ApkInspector {
 		List<String> abis, signers = signers(info);
 		boolean playIntegrity;
 		String iconType = null, icon = null;
-		try (ZipFile zip = new ZipFile(file)) {
+		try (ZipFile zip = new ZipFile(path)) {
 			abis = abis(zip);
 			playIntegrity = hasPlayIntegrityClient(zip);
+			if (bundle != null) {
+				TreeSet<String> all = new TreeSet<>(abis);
+				for (int i = 1; i < bundle.apks.size(); i++)
+					try (ZipFile split = new ZipFile(bundle.apks.get(i))) {
+						all.addAll(abis(split));
+						playIntegrity |= hasPlayIntegrityClient(split);
+					}
+				abis = new ArrayList<>(all);
+			}
 			String entryName = iconEntry(info, path);
 			ZipEntry entry = entryName != null ? zip.getEntry(entryName) : null;
 			if (entry != null) {
@@ -238,7 +271,7 @@ final class ApkInspector {
 			json.name("label").value(label(info, path));
 			json.name("versionName").value(info.versionName);
 			json.name("versionCode").value(info.versionCode);
-			json.name("minSdk").value(android.atl.EarlyPackageParser.parseMinSdkInt(file, 1));
+			json.name("minSdk").value(android.atl.EarlyPackageParser.parseMinSdkInt(new File(path), 1));
 			json.name("targetSdk").value(info.applicationInfo.targetSdkVersion);
 			json.name("size").value(file.length());
 			json.name("permissions").beginArray();
@@ -268,6 +301,23 @@ final class ApkInspector {
 				json.name("signers").beginArray();
 				for (String s : installedSigners)
 					json.value(s);
+				json.endArray();
+				json.endObject();
+			}
+			if (bundle != null) {
+				json.name("bundle").beginObject();
+				json.name("kind").value(bundle.kind);
+				json.name("splits").beginArray();
+				for (int i = 1; i < bundle.apks.size(); i++)
+					json.value(bundle.apks.get(i).getName());
+				json.endArray();
+				json.name("dropped").beginArray();
+				for (String name : bundle.dropped)
+					json.value(name);
+				json.endArray();
+				json.name("obb").beginArray();
+				for (String name : bundle.obbNames)
+					json.value(name);
 				json.endArray();
 				json.endObject();
 			}
