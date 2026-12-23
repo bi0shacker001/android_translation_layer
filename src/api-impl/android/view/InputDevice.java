@@ -162,7 +162,7 @@ public class InputDevice {
 		return true;
 	}
 
-	public boolean hasKeys(int... keys) {
+	public boolean[] hasKeys(int... keys) {
 		boolean[] ret = new boolean[keys.length];
 		for (int i = 0; i < keys.length; i++) {
 			if (!gamepad) {
