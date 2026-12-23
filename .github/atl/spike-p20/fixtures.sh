@@ -14,7 +14,7 @@ platform=$(ls -d "$sdk"/platforms/android-* | grep -E '/android-[0-9]+$' | sort 
 
 c="$here/client"
 "$bt/aapt2" compile --dir "$c/res" -o "$work/res.zip"
-"$bt/aapt2" link -I "$platform" --manifest "$c/AndroidManifest.xml" -R "$work/res.zip" -o "$work/base.apk"
+"$bt/aapt2" link -I "$platform" --manifest "$c/AndroidManifest.xml" "$work/res.zip" -o "$work/base.apk"
 mkdir -p "$work/classes" "$work/dex"
 find "$c/src" -name '*.java' > "$work/sources.txt"
 javac -source 8 -target 8 -bootclasspath "$platform" -Xlint:-options -encoding UTF-8 -d "$work/classes" @"$work/sources.txt"
