@@ -2093,6 +2093,11 @@ public class PackageManager {
 	 * id, or null if there are no known packages with the given id.
 	 */
 	public String[] getPackagesForUid(int uid) {
+		// P20 spike only (tracker #1019, branch spike/p20-microg): every in-process caller is the
+		// primary app, so answer its uid with its package. microG resolves callers this way.
+		android.atl.ATLLoadedApp primary = android.atl.ATLLoadedApp.getPrimaryApplication();
+		if (uid == android.os.Binder.getCallingUid())
+			return new String[] {primary.pkg.packageName};
 		return null;
 	}
 

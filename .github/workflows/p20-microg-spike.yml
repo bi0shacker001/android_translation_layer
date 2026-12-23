@@ -44,8 +44,33 @@ jobs:
             rpm/
           if-no-files-found: error
 
+  # This branch's own source with the one spike patch (getPackagesForUid), built as develop is.
+  patched:
+    runs-on: ubuntu-24.04
+    container: fedora:45
+    timeout-minutes: 55
+    steps:
+      - run: dnf -y install git
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: bash .github/atl/fedora-build.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: p20-patched-rpm
+          path: out/
+          if-no-files-found: error
+
   spike:
-    needs: fixtures
+    needs: [fixtures, patched]
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [develop, patched]
     runs-on: ubuntu-24.04
     container: fedora:45
     timeout-minutes: 30
@@ -58,6 +83,13 @@ jobs:
         with:
           name: p20-inputs
           path: in
+      - if: matrix.variant == 'patched'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: p20-patched-rpm
+          path: in/patched
+      - if: matrix.variant == 'patched'
+        run: rm -f in/rpm/onii-atl-*.rpm && cp in/patched/onii-atl-*.x86_64.rpm in/rpm/ && echo '{"variant":"patched"}' > in/rpm/run.json
       - name: Install develop RPM and run the spike headless
         run: |
           dnf -y install --setopt=install_weak_deps=False in/rpm/onii-atl-*.x86_64.rpm \
@@ -70,6 +102,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: p20-evidence
+          name: p20-evidence-${{ matrix.variant }}
           path: evidence/
           retention-days: 30
