@@ -281,3 +281,6 @@ executable('android-translation-layer', [
                                         c_args: [
 						'-DINSTALL_DATADIR="'+join_paths(get_option('prefix'), get_option('datadir'))+'"'
                                         ])
+
+# su shim for per-app settings (tracker#1019 P12)
+subdir('onii/su-shim')

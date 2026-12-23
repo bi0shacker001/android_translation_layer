@@ -508,6 +508,7 @@ public class ProbeActivity extends Activity {
 		});
 
 		ProbeBundle.run(this); // tracker #1019 P15; SKIP unless installed as the test bundle
+		ProbeSettings.run(this); // tracker #1019 P12; SKIP unless the harness seeds settings
 	}
 
 	String alarm(boolean cancel) throws Throwable {
