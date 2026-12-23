@@ -59,7 +59,7 @@ impl Core {
     pub fn wipe_stale_disposables(&self) {
         let profiles = self.profiles();
         for id in profiles.ids() {
-            if profiles.kind(&id).as_deref() == Ok("disposable") {
+            if profiles.kind(&id).is_ok_and(|k| k == "disposable") {
                 let _ = self.delete_profile(&id);
             }
         }
@@ -205,7 +205,8 @@ impl Service {
         let conn = conn.clone();
         let p = profile.to_string();
         let on_exit = Box::new(move |left: usize| {
-            if left == 0 && core.profiles().kind(&p).as_deref() == Ok("disposable") && core.delete_profile(&p).is_ok() {
+            if left == 0 && core.profiles().kind(&p).is_ok_and(|k| k == "disposable") && core.delete_profile(&p).is_ok()
+            {
                 emit_profiles_changed(&conn);
             }
         });
