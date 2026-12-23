@@ -7,7 +7,8 @@ permissions:
   contents: read
 concurrency:
   group: atl-fedora-${{ github.ref }}
-  cancel-in-progress: true
+  # Several agents push to develop (tracker #1019): queue there so the newest commit is always tested to the end.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
 jobs:
   fedora45:
     runs-on: ubuntu-24.04
