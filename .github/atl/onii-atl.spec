@@ -37,6 +37,11 @@ chmod 0755 '%{buildroot}%{_bindir}/android-translation-layer'
 ln -s ../%{_lib}/onii-atl/bin/rainbow-android-apps '%{buildroot}%{_bindir}/rainbow-android-apps'
 mkdir -p '%{buildroot}%{_datadir}/applications'
 mv '%{buildroot}%{_libdir}/onii-atl/share/applications/com.oniimediaworks.rainbow.AndroidApps.desktop' '%{buildroot}%{_datadir}/applications/'
+# The ATL runtime service (tracker #1019 P2): command-line client, D-Bus activation, user unit.
+ln -s ../%{_lib}/onii-atl/bin/rainbow-android-ctl '%{buildroot}%{_bindir}/rainbow-android-ctl'
+mkdir -p '%{buildroot}%{_datadir}/dbus-1/services' '%{buildroot}%{_prefix}/lib/systemd/user'
+mv '%{buildroot}%{_libdir}/onii-atl/share/dbus-1/services/com.oniimediaworks.rainbow.Android1.service' '%{buildroot}%{_datadir}/dbus-1/services/'
+mv '%{buildroot}%{_libdir}/onii-atl/lib/systemd/user/rainbow-android-service.service' '%{buildroot}%{_prefix}/lib/systemd/user/'
 
 %files
 %license %{_licensedir}/%{name}
@@ -44,3 +49,6 @@ mv '%{buildroot}%{_libdir}/onii-atl/share/applications/com.oniimediaworks.rainbo
 %{_bindir}/rainbow-android-apps
 %{_datadir}/applications/com.oniimediaworks.rainbow.AndroidApps.desktop
 %{_libdir}/onii-atl
+%{_bindir}/rainbow-android-ctl
+%{_datadir}/dbus-1/services/com.oniimediaworks.rainbow.Android1.service
+%{_prefix}/lib/systemd/user/rainbow-android-service.service

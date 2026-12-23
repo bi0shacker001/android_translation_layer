@@ -1,0 +1,47 @@
+name: ATL runtime service
+# The Rust runtime service in onii/service (tracker #1019 piece P2): format, lint, unit tests and the
+# headless D-Bus test on Fedora 45 and Alpine edge. Quick, and separate from the full package builds
+# (atl-fedora.yml, atl-alpine-edge.yml), which also build and test the service.
+on:
+  push:
+    branches: [develop, unstable, "ci/**", "wip/p2-**"]
+    paths:
+      - "onii/service/**"
+      - "dbus/com.oniimediaworks.rainbow.Android1.xml"
+      - ".github/workflows/atl-service.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: atl-service-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fedora45:
+    runs-on: ubuntu-24.04
+    container: fedora:45
+    timeout-minutes: 30
+    steps:
+      - name: Tools
+        run: dnf -y install --setopt=install_weak_deps=False git gcc cargo rust clippy rustfmt dbus-daemon
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Format
+        run: cargo fmt --manifest-path onii/service/Cargo.toml --check
+      - name: Lint
+        run: cargo clippy --locked --all-targets --features testing --manifest-path onii/service/Cargo.toml -- -D warnings
+      - name: Unit tests and headless D-Bus test
+        run: cargo test --locked --features testing --manifest-path onii/service/Cargo.toml -- --nocapture
+
+  alpine-edge:
+    runs-on: ubuntu-24.04
+    container: alpine:edge
+    timeout-minutes: 30
+    steps:
+      - name: Tools
+        run: apk add --no-cache git build-base cargo dbus
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Unit tests and headless D-Bus test
+        run: cargo test --locked --features testing --manifest-path onii/service/Cargo.toml -- --nocapture

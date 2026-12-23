@@ -24,7 +24,11 @@ profiles). Version 1. Change this file and the XML together, first.
   (the Android apps window, Lavender Settings, the Environment Manager). Callers are
   checked by their executable path against a fixed list compiled into the service, and
   each change that removes data or widens a rule is confirmed in the calling tool's own
-  dialog first.
+  dialog first. The list holds the Android apps window and `rainbow-android-ctl` (the
+  service's command-line client, which is itself the confirmation: a person typed the
+  command); Lavender Settings and the Environment Manager are added when they use the
+  service (tracker#1019 P5, P19). A caller inside an app scope (`app-atl-*.scope`) is
+  always refused.
 - `Request` is for ATL processes only. The service never trusts a profile or package
   named in the arguments: it reads the caller's process from the bus
   (`GetConnectionCredentials`), and takes the profile and package from the systemd
@@ -46,7 +50,7 @@ caller learns at once that it is newer than the service.
 | `UpdateProfile(id, changes)` | `changes`: `name`, `color`, `securityProfile`. |
 | `DeleteProfile(id)` | Stops its apps, removes its profile base, record, menu entries, and store files no other profile links. Not allowed for `personal`. |
 | `SetPaused(id, paused)` | `work` profiles only. Pausing stops (freezes, once P17 exists) the profile's apps and holds its notifications. |
-| `Lock(id)`, `Unlock(id)` | `private` profiles only. Unlock asks for the secret itself; callers never see it. |
+| `Lock(id)`, `Unlock(id)` | `private` profiles only. Unlock asks for the secret itself; callers never see it. Until tracker#1019 P18 builds the encryption, locking stops the profile's apps and hides it, and unlocking asks nothing. |
 | `ExportProfile(id, fd) → operation` | Writes a tar archive (format below) to the file descriptor. |
 | `ImportProfile(fd, name) → operation` | Creates a new profile from such an archive; the archive's id is not reused. |
 
@@ -59,7 +63,7 @@ caller learns at once that it is newer than the service.
 | `InstallExisting(profile, from_profile, package) → operation` | Installs the same APK (store link, same signer) into another profile, data separate. |
 | `Uninstall(profile, package, keep_data)` | As `--uninstall`, in that profile. |
 | `ListPackages(profile) → s` | As `--list`, plus each package's record fields. |
-| `Launch(profile, package, intent_json)` | Starts the app in that profile, in its sandbox and scope. `intent_json` may be `""` for the launcher activity. |
+| `Launch(profile, package, intent_json)` | Starts the app in that profile, in its sandbox and scope. `intent_json` may be `""` for the launcher activity, or `{"data": "<uri>"}` to open a link or file (passed to ATL's `--uri`); other intent fields come with the intent broker (tracker#1019 P13) and are `Invalid` until then. |
 | `Stop(profile, package)` | Ends the app's processes. |
 | `ClearData`, `ClearCache` | As the Android apps window does today, in that profile. |
 | `GetAppSettings`, `SetAppSettings` | Read and replace `_registry_/<package>.settings.json` (`doc/PackageState.md`). |
@@ -87,7 +91,9 @@ one that has not finished; a cancelled install leaves the previous version in pl
 
 `com.oniimediaworks.rainbow.Android1.Error.` followed by `NoSuchProfile`,
 `NoSuchPackage`, `Locked`, `Paused`, `NotAllowed` (caller not permitted),
-`SignerMismatch`, `Downgrade`, `CannotRun`, `Busy`, `Invalid`.
+`SignerMismatch`, `Downgrade`, `CannotRun`, `Busy`, `Invalid`. Anything else (a file that cannot
+be written, ATL that cannot be started) is `org.freedesktop.DBus.Error.Failed` with a plain
+sentence, and `Failed` in `OperationProgress` details.
 
 ## Profile archive, version 1
 

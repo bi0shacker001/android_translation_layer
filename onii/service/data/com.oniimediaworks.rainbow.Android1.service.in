@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=com.oniimediaworks.rainbow.Android1
+Exec=@LIBEXECDIR@/rainbow-android-service
+SystemdService=rainbow-android-service.service

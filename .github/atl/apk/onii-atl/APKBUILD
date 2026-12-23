@@ -38,7 +38,10 @@ makedepends="
 	speech-dispatcher-dev
 	vulkan-loader-dev
 	webkit2gtk-6.0-dev
+	cargo
 	"
+# dbus: the runtime service's D-Bus test (tracker #1019 P2).
+checkdepends="dbus"
 subpackages="$pkgname-dbg"
 source="onii-atl-$pkgver.tar.gz"
 builddir="$srcdir/onii-atl-$pkgver"
@@ -55,14 +58,19 @@ build() {
 	# The Android apps window (tracker #1011).
 	abuild-meson onii/android-apps apps-output
 	meson compile -C apps-output
+	# The ATL runtime service (tracker #1019 P2).
+	abuild-meson onii/service service-output
+	meson compile -C service-output
 }
 
 check() {
 	meson test --print-errorlogs -C output
 	QT_QPA_PLATFORM=offscreen meson test --print-errorlogs -C apps-output
+	meson test --print-errorlogs -C service-output
 }
 
 package() {
 	DESTDIR="$pkgdir" meson install --no-rebuild -C output
 	DESTDIR="$pkgdir" meson install --no-rebuild -C apps-output
+	DESTDIR="$pkgdir" meson install --no-rebuild -C service-output
 }
