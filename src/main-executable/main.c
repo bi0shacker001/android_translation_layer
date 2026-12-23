@@ -857,6 +857,9 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 				extract_from_apk(app_icon_path, app_icon_path);
 				char *app_icon_path_full = g_strdup_printf("%s/%s", app_data_dir, app_icon_path);
 				GMappedFile *icon_file = g_mapped_file_new(app_icon_path_full, FALSE, NULL);
+				g_free(app_icon_path_full);
+				if (!icon_file)
+					goto render_icon; // not extracted (e.g. not in the APK itself): draw it instead
 				GBytes *icon_bytes = g_mapped_file_get_bytes(icon_file);
 				GIcon *icon = g_bytes_icon_new(icon_bytes);
 				icon_serialized = g_icon_serialize(icon);
@@ -865,8 +868,8 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 				g_object_unref(icon);
 				g_bytes_unref(icon_bytes);
 				g_mapped_file_unref(icon_file);
-				g_free(app_icon_path_full);
 			} else {
+			render_icon:
 				/* the icon is a generalized Drawable, let's render it into an SVG */
 				_SET_STATIC_BOOL_FIELD(_CACHED_CLASS(VectorDrawable), "direct_draw_override", true);
 				GdkPaintable *icon_paintable = _PTR(J__Application__get_app_icon_paintable(env, application_object));
