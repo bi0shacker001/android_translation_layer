@@ -114,4 +114,19 @@ r.sway.terminate()
 json.dump(results, open(f'{out}/spike-results.json', 'w'), indent=1)
 with open(os.environ.get('GITHUB_STEP_SUMMARY', f'{out}/summary.md'), 'a') as f:
     f.write('## P20 microG spike\n\n```\n' + json.dumps(results, indent=1)[:60000] + '\n```\n')
+print('::group::SPIKE FULL RESULTS')
+print(json.dumps(results, indent=1))
+print('::endgroup::')
+import glob
+for f in sorted(glob.glob(f'{out}/logs/*.errors.txt')):
+    print(f'::group::ERRORS {os.path.basename(f)}')
+    print(''.join(open(f).readlines()[:40]))
+    print('::endgroup::')
+for name in ('client_microg', 'gms-ui-MainSettingsActivity', 'install-gms', 'install-vending'):
+    for f in glob.glob(f'{out}/logs/{name}*.log'):
+        lines = open(f, errors='replace').read().replace('\x00', '').splitlines()
+        keep = [l for l in lines if re.search(r'Exception|Error|GMSSPIKE|FATAL|Caused by|at org\.microg|at com\.google|ATLLoadedApp|not implemented|FIXME', l)]
+        print(f'::group::LOG {os.path.basename(f)} ({len(lines)} lines, {len(keep)} kept)')
+        print('\n'.join(keep[:250]))
+        print('::endgroup::')
 print('spike finished')
