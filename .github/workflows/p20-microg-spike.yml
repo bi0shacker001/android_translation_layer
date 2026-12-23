@@ -1,0 +1,75 @@
+name: P20 microG spike (tracker 1019, throwaway)
+# Lives only on spike/p20-microg. Runs real microG GmsCore under the RPM that the latest
+# green develop Fedora run built, and uploads the evidence. Not a gate; never on develop.
+on:
+  push:
+    branches: [spike/p20-microg]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: p20-microg-spike
+  cancel-in-progress: true
+jobs:
+  fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build client, fetch microG
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/atl/spike-p20/fixtures.sh spikefx
+      - name: Fetch the RPM from the latest green develop Fedora run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          id=$(gh run list -R "$GITHUB_REPOSITORY" -b develop -w "ATL native Fedora 45 build" -s success -L 1 --json databaseId -q '.[0].databaseId')
+          echo "develop run $id"
+          gh run download "$id" -R "$GITHUB_REPOSITORY" -n atl-fedora-45-x86_64-test-rpm -D rpm
+          gh run view "$id" -R "$GITHUB_REPOSITORY" --json headSha,createdAt > rpm/run.json
+          cat rpm/run.json; ls rpm
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: p20-inputs
+          path: |
+            spikefx/
+            rpm/
+          if-no-files-found: error
+
+  spike:
+    needs: fixtures
+    runs-on: ubuntu-24.04
+    container: fedora:45
+    timeout-minutes: 30
+    steps:
+      - run: dnf -y install git
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: p20-inputs
+          path: in
+      - name: Install develop RPM and run the spike headless
+        run: |
+          dnf -y install --setopt=install_weak_deps=False in/rpm/onii-atl-*.x86_64.rpm \
+            sway grim python3 python3-pillow dbus-daemon dbus-tools procps-ng binutils \
+            mesa-dri-drivers mesa-libEGL mesa-libGL mesa-vulkan-drivers google-noto-sans-fonts adwaita-icon-theme
+          install -m 0755 "$(command -v sway)" /usr/local/bin/sway
+          rpm -q onii-atl
+          mkdir -p evidence && cp in/rpm/run.json evidence/ && rpm -q onii-atl > evidence/package.txt
+          cd /tmp && dbus-run-session -- python3 -I "$GITHUB_WORKSPACE/.github/atl/spike-p20/run.py" "$GITHUB_WORKSPACE/in/spikefx" "$GITHUB_WORKSPACE/evidence" || echo "spike script exited $?"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: p20-evidence
+          path: evidence/
+          retention-days: 30

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- Tracker #1019 P20 spike: talks to whatever ATL offers as com.google.android.gms
+     (gstub or a real microG GmsCore) with raw binder calls, so no Google library is needed.
+     Each check prints one GMSSPIKE line. Throwaway: lives only on spike/p20-microg. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.oniirainbow.gmsspike"
+    android:versionCode="1"
+    android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="34" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <queries>
+        <package android:name="com.google.android.gms" />
+    </queries>
+    <application android:label="GMS spike">
+        <meta-data android:name="com.google.android.gms.version" android:value="12451000" />
+        <activity android:name=".SpikeActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
