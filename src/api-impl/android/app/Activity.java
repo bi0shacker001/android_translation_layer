@@ -135,6 +135,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, La
 
 	public void setRequestedOrientation(int orientation) {
 		requested_orientation = orientation;
+		android.view.Display.onRequestedOrientationChanged(); // letterbox if the window has the other shape (tracker#1019 P9)
 	}
 
 	public boolean isFinishing() {
@@ -597,10 +598,28 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, La
 	public Uri getReferrer() { return null; }
 	public void setDefaultKeyMode(int flag) {}
 	public void registerForContextMenu(View view) {}
-	public native boolean isInMultiWindowMode();
+	/* --- multi-window and picture-in-picture (tracker#1019 P9; state kept in android.view.Display) --- */
 
-	// we never put an activity into picture-in-picture, so this is always false
-	public boolean isInPictureInPictureMode() { return false; }
+	public boolean isInMultiWindowMode() { return android.view.Display.isInMultiWindowMode(); }
+	public boolean isInPictureInPictureMode() { return android.view.Display.isInPictureInPictureMode(); }
+	public void onMultiWindowModeChanged(boolean isInMultiWindowMode, Configuration newConfig) { onMultiWindowModeChanged(isInMultiWindowMode); }
+	public void onMultiWindowModeChanged(boolean isInMultiWindowMode) {}
+	public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) { onPictureInPictureModeChanged(isInPictureInPictureMode); }
+	public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode) {}
+	public boolean onPictureInPictureRequested() { return false; }
+	public void setPictureInPictureParams(PictureInPictureParams params) { pip_params = params; }
+	public void enterPictureInPictureMode() { enterPictureInPictureMode(pip_params); }
+	public boolean enterPictureInPictureMode(PictureInPictureParams params) {
+		if (params != null)
+			pip_params = params;
+		int num = 16, den = 9;
+		if (pip_params != null && pip_params.getAspectRatio() != null) {
+			num = pip_params.getAspectRatio().getNumerator();
+			den = pip_params.getAspectRatio().getDenominator();
+		}
+		return android.view.Display.enterPictureInPicture(num, den);
+	}
+	private PictureInPictureParams pip_params;
 
 	// fragment work that has to wait until onCreate has returned (AOSP commits transactions asynchronously;
 	// androidx's ReportFragment would otherwise advance the Lifecycle before ComponentActivity restores its state)
