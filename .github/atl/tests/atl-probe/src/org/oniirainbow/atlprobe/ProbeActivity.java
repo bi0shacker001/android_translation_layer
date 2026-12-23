@@ -514,6 +514,7 @@ public class ProbeActivity extends Activity {
 		ProbeProfile.run(this);
 		ProbeSensors.run(this); // P10 sensors, tracker #1019
 		ProbeShare.run(this); // tracker #1019 P11: clipboard round trips, folder grants, MediaStore insert
+		ProbeCamera.run(this); // tracker #1019 P8: no-camera and denied paths; frames need a camera
 	}
 
 	String alarm(boolean cancel) throws Throwable {

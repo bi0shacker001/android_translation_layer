@@ -58,6 +58,16 @@ endif
 extra_deps += [ dependency('manette-0.2') ]
 extra_jni_srcs += [ 'src/api-impl-jni/input/gamepad.c' ]
 
+# cameras through the camera portal and PipeWire (tracker #1019, P8); built without
+# PipeWire, apps see no camera
+extra_jni_srcs += [ 'src/api-impl-jni/camera/atl_camera.c',
+                    'src/api-impl-jni/camera/android_hardware_camera2_impl_ATLCameraBackend.c' ]
+pipewire_dep = dependency('libpipewire-0.3', required : false)
+if pipewire_dep.found()
+  extra_deps += [ pipewire_dep ]
+  add_project_arguments('-DATL_HAS_PIPEWIRE', language: 'c')
+endif
+
 # hax.jar
 subdir('src/api-impl')
 
