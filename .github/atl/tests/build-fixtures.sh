@@ -85,9 +85,10 @@ cp "$b/config.en.apk" "$b/config.mips64.apk" "$b/xapk/"
 echo obb-ok > "$b/xapk/Android/obb/$bpkg/main.1.$bpkg.obb"
 printf '{"package_name":"%s","split_apks":[{"file":"%s.apk","id":"base"},{"file":"config.en.apk","id":"config.en"},{"file":"config.mips64.apk","id":"config.mips64"}]}\n' \
   "$bpkg" "$bpkg" > "$b/xapk/manifest.json"
-rm -f "$out/atl-probe-bundle.xapk"
-(cd "$b/xapk" && zip -q -r "$out/atl-probe-bundle.xapk" manifest.json *.apk Android)
-unzip -l "$out/atl-probe-bundle.xapk"
+xapk_out=$(cd "$out" && pwd)/atl-probe-bundle.xapk
+rm -f "$xapk_out"
+(cd "$b/xapk" && zip -q -r "$xapk_out" manifest.json *.apk Android)
+unzip -l "$xapk_out"
 
 # --- upstream test apps, pinned ---
 commit=$(sed -n 's/^commit //p' "$here/compat/fixtures.txt")
