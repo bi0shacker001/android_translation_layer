@@ -28,6 +28,14 @@ keytool -genkeypair -keystore "$work/k.jks" -storepass spikeks -keypass spikeks 
 "$bt/apksigner" sign --ks "$work/k.jks" --ks-pass pass:spikeks --key-pass pass:spikeks --min-sdk-version 23 \
   --out "$out/gms-spike.apk" "$work/aligned.apk"
 
+# Client built with Google's own play-services libraries (Gradle, CI only).
+gv=8.10.2
+curl -fsSL -o "$work/gradle.zip" "https://services.gradle.org/distributions/gradle-$gv-bin.zip"
+unzip -q "$work/gradle.zip" -d "$work"
+cp -r "$here/libclient" "$work/libclient"
+(cd "$work/libclient" && "$work/gradle-$gv/bin/gradle" --no-daemon -q assembleDebug)
+cp "$work/libclient/build/outputs/apk/debug/"*.apk "$out/gms-lib.apk"
+
 # microG release assets (Apache-2.0). Print every asset so the report can name what exists.
 auth=()
 [ -n "${GITHUB_TOKEN:-}" ] && auth=(-H "Authorization: Bearer $GITHUB_TOKEN")

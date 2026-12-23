@@ -10,6 +10,7 @@ import collections, json, os, re, sys
 
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(here, '..', 'tests', 'compat'))
+import atl_compat  # noqa: E402
 from atl_compat import Run  # noqa: E402
 
 fx, out = sys.argv[1], sys.argv[2]
@@ -49,6 +50,19 @@ def client(name):
                 'top_errors': errors(name, seen['log'])})
 
 
+def libclient(name):
+    apk = f'{installed}/org.oniirainbow.gmslib.apk'
+    if not os.path.exists(apk):
+        note(name, 'not installed')
+        return
+    seen = r.launch(name, apk, 'org/oniirainbow/gmslib/LibActivity', 120, until='GMSLIB DONE')
+    lines = collections.OrderedDict()
+    for m in re.finditer(r'GMSLIB (\S+) (PASS|FAIL|SKIP|INFO) ?([^\n]*)', seen['log']):
+        lines[m.group(1)] = f'{m.group(2)} {m.group(3).strip()}'[:900]
+    note(name, {'done': seen['reached'], 'alive': seen['alive'], 'exit': seen['code'], 'checks': lines,
+                'top_errors': errors(name, seen['log'])})
+
+
 def launchable(badging_file):
     try:
         m = re.search(r"launchable-activity: name='([^']+)'", open(badging_file).read())
@@ -72,6 +86,9 @@ for s in ('microg-gms', 'microg-vending'):
 code, o, e = r.cli(['--install-internal', f'{fx}/gms-spike.apk'])
 note('install_client', {'exit': code, 'present': os.path.isfile(f'{installed}/org.oniirainbow.gmsspike.apk')})
 client('client_stub')
+code, o, e = r.cli(['--install-internal', f'{fx}/gms-lib.apk'])
+note('install_libclient', {'exit': code, 'tail': r.tail(o + e, 3)})
+libclient('libclient_stub')
 
 # 2. inspect and install GmsCore and Companion
 for key, pkg in (('gms', 'com.google.android.gms'), ('vending', 'com.android.vending')):
@@ -106,9 +123,22 @@ if os.path.exists(gms_apk):
         if seen['alive'] and seen['windows']:
             break
     note('gms_ui', tried)
+    # Same UI with the reported API level raised to GmsCore's targetSdk (29): ATL reports the
+    # primary app's minSdk (19) by default, which okhttp inside GmsCore rejects.
+    wrapper = '/tmp/atl-sdk29'
+    with open(wrapper, 'w') as f:
+        f.write('#!/bin/sh\nexec android-translation-layer "$@" --sdk-int 29\n')
+    os.chmod(wrapper, 0o755)
+    atl_compat.ATL = wrapper
+    seen = r.launch('gms-ui-sdk29', gms_apk, 'org/microg/gms/ui/MainSettingsActivity', 60)
+    atl_compat.ATL = 'android-translation-layer'
+    note('gms_ui_sdk29', {'alive': seen['alive'], 'exit': seen['code'], 'windows': seen['windows'],
+                          'problem': seen['problem'], 'top_errors': errors('gms-ui-sdk29', seen['log']),
+                          'tail': r.tail(seen['log'], 4)})
 
 # 4. client again, now with GmsCore installed
 client('client_microg')
+libclient('libclient_microg')
 
 r.sway.terminate()
 json.dump(results, open(f'{out}/spike-results.json', 'w'), indent=1)
@@ -122,7 +152,7 @@ for f in sorted(glob.glob(f'{out}/logs/*.errors.txt')):
     print(f'::group::ERRORS {os.path.basename(f)}')
     print(''.join(open(f).readlines()[:40]))
     print('::endgroup::')
-for name in ('client_microg', 'gms-ui-MainSettingsActivity', 'install-gms', 'install-vending'):
+for name in ('libclient_stub', 'libclient_microg', 'gms-ui-sdk29'):
     for f in glob.glob(f'{out}/logs/{name}*.log'):
         lines = open(f, errors='replace').read().replace('\x00', '').splitlines()
         keep = [l for l in lines if re.search(r'Exception|Error|GMSSPIKE|FATAL|Caused by|at org\.microg|at com\.google|ATLLoadedApp|not implemented|FIXME', l)]

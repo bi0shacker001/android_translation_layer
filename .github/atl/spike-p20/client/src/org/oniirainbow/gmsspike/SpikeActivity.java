@@ -65,7 +65,18 @@ public class SpikeActivity extends Activity {
 		}, "gmsspike").start();
 	}
 
+	private static String rss() {
+		try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader("/proc/self/status"))) {
+			for (String l; (l = r.readLine()) != null;)
+				if (l.startsWith("VmRSS:"))
+					return l.substring(6).trim();
+		} catch (Throwable t) {
+		}
+		return "?";
+	}
+
 	private void runAll() {
+		out("rss_start", "INFO", rss());
 		step("pm_gms", new Check() { public void run() throws Throwable { pmGms(); } });
 		step("pm_meta", new Check() { public void run() throws Throwable { pmMeta(); } });
 		step("pm_others", new Check() { public void run() throws Throwable { pmOthers(); } });
@@ -78,6 +89,7 @@ public class SpikeActivity extends Activity {
 		step("bind_auth", new Check() { public void run() throws Throwable { bind("bind_auth", "com.google.android.gms.auth.service.START"); } });
 		step("bind_safetynet", new Check() { public void run() throws Throwable { bind("bind_safetynet", "com.google.android.gms.safetynet.service.START"); } });
 		step("gservices", new Check() { public void run() throws Throwable { gservices(); } });
+		out("rss_end", "INFO", rss());
 		System.out.println("GMSSPIKE DONE");
 		runOnUiThread(new Runnable() {
 			@Override
@@ -168,6 +180,7 @@ public class SpikeActivity extends Activity {
 			public void onServiceDisconnected(ComponentName name) {}
 		};
 		Intent i = new Intent(action).setPackage(GMS);
+		long t0 = System.nanoTime();
 		boolean ok = bindService(i, conn, BIND_AUTO_CREATE);
 		if (!ok) {
 			out(id, "FAIL", "bindService returned false for " + action);
@@ -177,6 +190,7 @@ public class SpikeActivity extends Activity {
 			out(id, "FAIL", "bindService true but no onServiceConnected in 15 s");
 			return null;
 		}
+		long ms = (System.nanoTime() - t0) / 1000000;
 		IBinder b = got[0];
 		String desc;
 		try {
@@ -185,7 +199,7 @@ public class SpikeActivity extends Activity {
 			desc = "error " + t.getClass().getSimpleName();
 		}
 		out(id, b != null ? "PASS" : "FAIL", "binder=" + (b == null ? "null" : b.getClass().getName())
-		    + " descriptor=" + desc + " component=" + comp[0]);
+		    + " descriptor=" + desc + " component=" + comp[0] + " ms=" + ms);
 		return b;
 	}
 
