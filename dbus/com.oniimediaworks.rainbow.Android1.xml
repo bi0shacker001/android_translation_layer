@@ -1,0 +1,130 @@
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<!--
+  ATL runtime service, version 1. Specification: doc/RuntimeService.md.
+  Bus: session. Name: com.oniimediaworks.rainbow.Android1.
+  Object: /com/oniimediaworks/rainbow/Android1.
+  JSON strings follow doc/Profiles.md and doc/PackageState.md.
+-->
+<node>
+  <interface name="com.oniimediaworks.rainbow.Android1">
+    <property name="Version" type="u" access="read"/>
+
+    <!-- Profiles -->
+    <method name="ListProfiles">
+      <arg name="profiles_json" type="s" direction="out"/>
+    </method>
+    <method name="CreateProfile">
+      <arg name="name" type="s" direction="in"/>
+      <arg name="kind" type="s" direction="in"/>
+      <arg name="options" type="a{sv}" direction="in"/>
+      <arg name="id" type="s" direction="out"/>
+    </method>
+    <method name="UpdateProfile">
+      <arg name="id" type="s" direction="in"/>
+      <arg name="changes" type="a{sv}" direction="in"/>
+    </method>
+    <method name="DeleteProfile">
+      <arg name="id" type="s" direction="in"/>
+    </method>
+    <method name="SetPaused">
+      <arg name="id" type="s" direction="in"/>
+      <arg name="paused" type="b" direction="in"/>
+    </method>
+    <method name="Lock">
+      <arg name="id" type="s" direction="in"/>
+    </method>
+    <method name="Unlock">
+      <arg name="id" type="s" direction="in"/>
+    </method>
+    <method name="ExportProfile">
+      <arg name="id" type="s" direction="in"/>
+      <arg name="archive" type="h" direction="in"/>
+      <arg name="operation" type="s" direction="out"/>
+    </method>
+    <method name="ImportProfile">
+      <arg name="archive" type="h" direction="in"/>
+      <arg name="name" type="s" direction="in"/>
+      <arg name="operation" type="s" direction="out"/>
+    </method>
+    <signal name="ProfilesChanged"/>
+
+    <!-- Packages -->
+    <method name="Inspect">
+      <arg name="profile" type="s" direction="in"/>
+      <arg name="apk" type="h" direction="in"/>
+      <arg name="inspect_json" type="s" direction="out"/>
+    </method>
+    <method name="Install">
+      <arg name="profile" type="s" direction="in"/>
+      <arg name="apk" type="h" direction="in"/>
+      <arg name="options" type="a{sv}" direction="in"/>
+      <arg name="operation" type="s" direction="out"/>
+    </method>
+    <method name="InstallExisting">
+      <arg name="profile" type="s" direction="in"/>
+      <arg name="from_profile" type="s" direction="in"/>
+      <arg name="package" type="s" direction="in"/>
+      <arg name="operation" type="s" direction="out"/>
+    </method>
+    <method name="Uninstall">
+      <arg name="profile" type="s" direction="in"/>
+      <arg name="package" type="s" direction="in"/>
+      <arg name="keep_data" type="b" direction="in"/>
+    </method>
+    <method name="ListPackages">
+      <arg name="profile" type="s" direction="in"/>
+      <arg name="packages_json" type="s" direction="out"/>
+    </method>
+    <method name="Launch">
+      <arg name="profile" type="s" direction="in"/>
+      <arg name="package" type="s" direction="in"/>
+      <arg name="intent_json" type="s" direction="in"/>
+    </method>
+    <method name="Stop">
+      <arg name="profile" type="s" direction="in"/>
+      <arg name="package" type="s" direction="in"/>
+    </method>
+    <method name="ClearData">
+      <arg name="profile" type="s" direction="in"/>
+      <arg name="package" type="s" direction="in"/>
+    </method>
+    <method name="ClearCache">
+      <arg name="profile" type="s" direction="in"/>
+      <arg name="package" type="s" direction="in"/>
+    </method>
+    <method name="GetAppSettings">
+      <arg name="profile" type="s" direction="in"/>
+      <arg name="package" type="s" direction="in"/>
+      <arg name="settings_json" type="s" direction="out"/>
+    </method>
+    <method name="SetAppSettings">
+      <arg name="profile" type="s" direction="in"/>
+      <arg name="package" type="s" direction="in"/>
+      <arg name="settings_json" type="s" direction="in"/>
+    </method>
+    <signal name="PackagesChanged">
+      <arg name="profile" type="s"/>
+    </signal>
+
+    <!-- Long operations -->
+    <method name="CancelOperation">
+      <arg name="operation" type="s" direction="in"/>
+    </method>
+    <signal name="OperationProgress">
+      <arg name="operation" type="s"/>
+      <arg name="state" type="s"/>
+      <arg name="fraction" type="d"/>
+      <arg name="details" type="a{sv}"/>
+    </signal>
+
+    <!-- Cross-profile requests, sent by ATL (doc/Profiles.md) -->
+    <method name="Request">
+      <arg name="service" type="s" direction="in"/>
+      <arg name="target" type="a{sv}" direction="in"/>
+      <arg name="payload" type="a{sv}" direction="in"/>
+      <arg name="decision" type="s" direction="out"/>
+      <arg name="result" type="a{sv}" direction="out"/>
+    </method>
+  </interface>
+</node>

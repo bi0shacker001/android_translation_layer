@@ -7,12 +7,17 @@ change it here first. Tracked in mytop-project/tracker#1007.
 All paths are under the data base: `$ANDROID_APP_DATA_DIR`, default
 `~/.local/share/android_translation_layer/`.
 
+With Android profiles (`doc/Profiles.md`), every per-package path below is relative to
+the **profile base**: the data base itself for the `personal` profile, and
+`<data base>/profiles/<id>/` for any other.
+
 | Path | Written by | Meaning |
 |---|---|---|
 | `_installed_apks_/<package>.apk` | `--install`, `--install-internal` | The installed APK. The file name is always the manifest package name. |
 | `<package>_/` | ATL | The app's data: Android's `/data/data/<package>` and its shared storage. |
 | `<package>_/lib/` | ATL | Native libraries extracted from the APK. Removed by `--uninstall --keep-data`. |
-| `_registry_/<package>.json` | the installer service (not ATL) | Reserved for the package record (version, signers, install source). |
+| `_registry_/<package>.json` | the runtime service (not ATL), `doc/RuntimeService.md` | The package record (below). |
+| `_registry_/<package>.settings.json` | a settings page, through the runtime service | Per-app device and display settings (below). |
 | `_registry_/<package>.grants.json` | ATL's permission prompt, a settings page | Runtime permission answers (below). |
 | `_registry_/<package>.icon.<png\|webp\|jpg\|svg>` | `--install --no-portal` | The menu icon. Removed by `--uninstall`. |
 
@@ -99,3 +104,70 @@ Android app.
 Prints a JSON array, one object per installed package: `packageName`, `label`,
 `versionName`, `versionCode`, `abis` (as in `--inspect`) and `runsHere` (false when the
 APK has native code but none for this machine).
+
+## `_registry_/<package>.json`, version 1
+
+Written only by the runtime service; read by ATL, the Android apps window and settings.
+
+```json
+{
+  "version": 1,
+  "packageName": "org.example.app",
+  "label": "Example",
+  "versionName": "2.1",
+  "versionCode": 21,
+  "apkSha256": "<lower-case hex>",
+  "signers": ["<sha-256 of each signing certificate>"],
+  "abis": ["arm64-v8a", "x86_64"],
+  "source": "file",
+  "firstInstallTime": "2026-12-23T23:00:00Z",
+  "lastUpdateTime": "2026-12-23T23:00:00Z",
+  "lastUpdateCheck": null,
+  "previousVersionCode": null,
+  "updatePolicy": "ask",
+  "updateState": null
+}
+```
+
+- `source`: `file`, `link`, `catalog:<id>` or `app:<package>` (installed by that app,
+  for example a store running under ATL). Shown as the install source.
+- `signers` is pinned at first install; every later update from any source must match.
+- `updatePolicy`: `ask` or `auto`. `updateState`: `null` or the step an interrupted
+  update reached (tracker#1011 section 5), so it can resume or roll back.
+- Same rules as the grants file: unknown keys kept, atomic replace, no symbolic links.
+
+## `_registry_/<package>.settings.json`, version 1
+
+Per-app settings. Every key is optional; a missing key means ATL's default behaviour.
+
+```json
+{
+  "version": 1,
+  "device": { "type": "tablet", "model": "Pixel Tablet", "manufacturer": "Google" },
+  "reportWifi": true,
+  "mouseAsTouch": false,
+  "density": 320,
+  "resolution": { "width": 1920, "height": 1080, "scale": "fit" },
+  "frameCap": 60,
+  "fpsCounter": false,
+  "eco": false,
+  "su": false
+}
+```
+
+- `device.type`: `phone`, `tablet`, `tv`, `watch` or `car`. `tv`, `watch` and `car`
+  answer the same checks as `ATL_IS_TELEVISION`, `ATL_IS_WATCH` and `ATL_IS_AUTOMOTIVE`;
+  those environment variables, when set, override the file for that run. `model` and
+  `manufacturer` replace `Build.MODEL` and `Build.MANUFACTURER` (and `Build.DEVICE`,
+  `Build.PRODUCT` follow `model`, lower-cased, spaces as `_`).
+- `reportWifi`: `ConnectivityManager` reports the active network as Wi-Fi.
+- `mouseAsTouch`: mouse buttons and motion are delivered as touch events.
+- `density`: dots per inch reported in `DisplayMetrics`; `resolution`: a fixed app
+  resolution drawn into the window, `scale` `fit` (letterbox) or `fill` (crop).
+- `frameCap`: highest frames per second the app is driven at (0 or missing: the
+  display's rate); `fpsCounter`: draw a frame-rate counter over the app; `eco`: lower the
+  cap and CPU weight while the window is not focused.
+- `su`: the app may use the profile-scoped `su` shim (tracker#1019 section 4.10). Never
+  host root.
+- Same rules as the grants file: unknown keys kept, atomic replace, no symbolic links.
+
