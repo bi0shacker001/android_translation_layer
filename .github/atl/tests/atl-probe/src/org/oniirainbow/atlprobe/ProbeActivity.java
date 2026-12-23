@@ -512,6 +512,7 @@ public class ProbeActivity extends Activity {
 		ProbeGamepad.run(this); // tracker #1019 P7; gamepad_device SKIPs without a virtual pad
 		ProbeConfig.run(this); // tracker #1019 P9: rotation letterbox and picture-in-picture
 		ProbeProfile.run(this);
+		ProbeSensors.run(this); // P10 sensors, tracker #1019
 	}
 
 	String alarm(boolean cancel) throws Throwable {

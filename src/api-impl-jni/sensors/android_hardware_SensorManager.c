@@ -1,148 +1,120 @@
-#include <graphene.h>
-#include <libportal/portal.h>
-#include <sys/param.h>
+// SPDX-License-Identifier: GPL-3.0-only
+// JNI side of android.hardware.SensorManager (tracker #1019, piece P10).
+// The readings come from sensor_backend.c; SensorManager.java derives the
+// Android sensor types from the four base sensors.
+#include <jni.h>
 
 #include "../defines.h"
-#include "../util.h"
 #include "../generated_headers/android_hardware_SensorManager.h"
+#include "sensor_backend.h"
 
-struct iio_accel_files {
-	GString *in_accel_x_raw;
-	GString *in_accel_y_raw;
-	GString *in_accel_z_raw;
-	GString *in_accel_scale;
-	GString *in_mount_matrix;
-};
-
-struct accel_callback_data {
+struct feed {
 	JavaVM *jvm;
-	jobject listener;
-	jclass listener_class;
-	jobject sensor;
-	struct iio_accel_files *iio_accel_files;
-	graphene_matrix_t *matrix;
+	jobject feed;
+	jmethodID on_event;
 };
-gboolean on_accel_data(struct accel_callback_data *d)
+
+static void on_event(AtlBaseSensor which, const float *values, int n, gint64 timestamp_ns, gpointer data)
 {
+	struct feed *f = data;
 	JNIEnv *env;
-	(*d->jvm)->GetEnv(d->jvm, (void **)&env, JNI_VERSION_1_6);
-
-	char *x_str;
-	char *y_str;
-	char *z_str;
-	char *scale_str;
-
-	g_file_get_contents(d->iio_accel_files->in_accel_x_raw->str, &x_str, NULL, NULL);
-	g_file_get_contents(d->iio_accel_files->in_accel_y_raw->str, &y_str, NULL, NULL);
-	g_file_get_contents(d->iio_accel_files->in_accel_z_raw->str, &z_str, NULL, NULL);
-	g_file_get_contents(d->iio_accel_files->in_accel_scale->str, &scale_str, NULL, NULL);
-	graphene_vec3_t *vector = graphene_vec3_alloc();
-	graphene_vec3_init(vector, atof(x_str), atof(y_str), atof(z_str));
-	graphene_vec3_scale(vector, (-1) * atof(scale_str), vector); // multiply by -1 to get what android expects
-	graphene_matrix_transform_vec3(d->matrix, vector, vector);
-
-	jfloatArray values = (*env)->NewFloatArray(env, 3);
-	(*env)->SetFloatArrayRegion(env, values, 0, 3, (jfloat[]){graphene_vec3_get_x(vector), graphene_vec3_get_y(vector), graphene_vec3_get_z(vector)});
-	graphene_vec3_free(vector);
-	jobject sensor_event = J_new__SensorEvent(env, values, d->sensor);
-
-	J__SensorEventListener__onSensorChanged(env, d->listener, sensor_event);
-	(*env)->DeleteLocalRef(env, values);
-	(*env)->DeleteLocalRef(env, sensor_event);
-
-	return G_SOURCE_CONTINUE;
-}
-
-graphene_matrix_t *get_mount_matrix(char *mount_matrix_path)
-{
-	graphene_matrix_t *matrix = NULL;
-
-	char *matrix_str;
-	g_file_get_contents(mount_matrix_path, &matrix_str, NULL, NULL);
-
-	float matrix_f[] = {1, 0, 0, 0,
-	                    0, 1, 0, 0,
-	                    0, 0, 1, 0,
-	                    0, 0, 0, 1};
-
-	sscanf(matrix_str, "%f, %f, %f; %f, %f, %f; %f, %f, %f",
-	       &matrix_f[0], &matrix_f[1], &matrix_f[2],
-	       &matrix_f[4], &matrix_f[5], &matrix_f[6],
-	       &matrix_f[8], &matrix_f[9], &matrix_f[10]);
-	matrix = graphene_matrix_alloc();
-	graphene_matrix_init_from_float(matrix, matrix_f);
-
-	return matrix;
-}
-
-struct iio_accel_files *get_iio_accel_files(void)
-{
-	GError *error = NULL;
-	const gchar *iio_device_path;
-	bool found_accelerometer = false;
-
-	GDir *iio_dir = g_dir_open("/sys/bus/iio/devices", 0, &error);
-	if (!iio_dir) {
-		g_log(NULL, G_LOG_LEVEL_WARNING, "cannot register accelerometer listener: cannot open /sys/bus/iio/devices (error: %s)", error->message);
-		return NULL;
-	}
-
-	struct iio_accel_files *iio_accel_files = malloc(sizeof(struct iio_accel_files));
-	iio_accel_files->in_accel_x_raw = g_string_new(NULL);
-	iio_accel_files->in_accel_y_raw = g_string_new(NULL);
-	iio_accel_files->in_accel_z_raw = g_string_new(NULL);
-	iio_accel_files->in_accel_scale = g_string_new(NULL);
-	iio_accel_files->in_mount_matrix = g_string_new(NULL);
-
-	while ((iio_device_path = g_dir_read_name(iio_dir))) {
-		g_string_printf(iio_accel_files->in_accel_x_raw, "/sys/bus/iio/devices/%s/in_accel_x_raw", iio_device_path);
-		g_string_printf(iio_accel_files->in_accel_y_raw, "/sys/bus/iio/devices/%s/in_accel_y_raw", iio_device_path);
-		g_string_printf(iio_accel_files->in_accel_z_raw, "/sys/bus/iio/devices/%s/in_accel_z_raw", iio_device_path);
-		g_string_printf(iio_accel_files->in_accel_scale, "/sys/bus/iio/devices/%s/in_accel_scale", iio_device_path);
-		g_string_printf(iio_accel_files->in_mount_matrix, "/sys/bus/iio/devices/%s/in_mount_matrix", iio_device_path);
-		if (g_file_test(iio_accel_files->in_accel_x_raw->str, G_FILE_TEST_IS_REGULAR)
-		    && g_file_test(iio_accel_files->in_accel_y_raw->str, G_FILE_TEST_IS_REGULAR)
-		    && g_file_test(iio_accel_files->in_accel_z_raw->str, G_FILE_TEST_IS_REGULAR)
-		    && g_file_test(iio_accel_files->in_accel_scale->str, G_FILE_TEST_IS_REGULAR)
-		    && g_file_test(iio_accel_files->in_mount_matrix->str, G_FILE_TEST_IS_REGULAR)) {
-			found_accelerometer = true;
-			break;
-		}
-	}
-
-	g_dir_close(iio_dir);
-
-	if (!found_accelerometer) {
-		g_log(NULL, G_LOG_LEVEL_WARNING, "cannot register accelerometer listener: haven't found an iio accelerometer");
-		g_string_free(iio_accel_files->in_accel_x_raw, true);
-		g_string_free(iio_accel_files->in_accel_y_raw, true);
-		g_string_free(iio_accel_files->in_accel_z_raw, true);
-		g_string_free(iio_accel_files->in_accel_scale, true);
-		g_string_free(iio_accel_files->in_mount_matrix, true);
-		free(iio_accel_files);
-		return NULL;
-	}
-
-	return iio_accel_files;
-}
-
-JNIEXPORT void JNICALL Java_android_hardware_SensorManager_register_1accelerometer_1listener_1native(JNIEnv *env, jobject this, jobject listener, jobject sensor, jint sampling_period)
-{
-	JavaVM *jvm;
-	(*env)->GetJavaVM(env, &jvm);
-
-	struct iio_accel_files *iio_accel_files = get_iio_accel_files();
-	if (!iio_accel_files)
+	if ((*f->jvm)->GetEnv(f->jvm, (void **)&env, JNI_VERSION_1_6) != JNI_OK)
 		return;
+	jfloatArray array = (*env)->NewFloatArray(env, n);
+	if (!array)
+		return;
+	(*env)->SetFloatArrayRegion(env, array, 0, n, values);
+	(*env)->CallVoidMethod(env, f->feed, f->on_event, (jint)which, array, (jlong)timestamp_ns);
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionDescribe(env);
+		(*env)->ExceptionClear(env);
+	}
+	(*env)->DeleteLocalRef(env, array);
+}
 
-	struct accel_callback_data *callback_data = malloc(sizeof(struct accel_callback_data));
-	callback_data->jvm = jvm;
-	callback_data->listener = _REF(listener);
-	callback_data->listener_class = _REF(_CLASS(callback_data->listener));
-	callback_data->sensor = _REF(sensor);
-	callback_data->iio_accel_files = iio_accel_files;
-	callback_data->matrix = get_mount_matrix(iio_accel_files->in_mount_matrix->str);
+static void feed_free(gpointer data)
+{
+	struct feed *f = data;
+	JNIEnv *env;
+	if ((*f->jvm)->GetEnv(f->jvm, (void **)&env, JNI_VERSION_1_6) == JNI_OK)
+		(*env)->DeleteGlobalRef(env, f->feed);
+	g_free(f);
+}
 
-	/* FIXME: too short of a sampling period can lock up the process */
-	g_timeout_add(MAX(10, sampling_period), G_SOURCE_FUNC(on_accel_data), callback_data);
+JNIEXPORT jint JNICALL Java_android_hardware_SensorManager_nativeSource(JNIEnv *env, jclass clazz, jint base)
+{
+	return atl_sensors_source(base);
+}
+
+JNIEXPORT jlong JNICALL Java_android_hardware_SensorManager_nativeSubscribe(JNIEnv *env, jclass clazz, jint base, jint period_ms, jobject feed)
+{
+	jclass feed_class = (*env)->GetObjectClass(env, feed);
+	jmethodID mid = (*env)->GetMethodID(env, feed_class, "onNativeEvent", "(I[FJ)V");
+	(*env)->DeleteLocalRef(env, feed_class);
+	if (!mid)
+		return 0;
+	struct feed *f = g_new0(struct feed, 1);
+	(*env)->GetJavaVM(env, &f->jvm);
+	f->feed = (*env)->NewGlobalRef(env, feed);
+	f->on_event = mid;
+	guint id = atl_sensors_subscribe(base, period_ms > 0 ? period_ms : 0, on_event, f, feed_free);
+	if (!id) {
+		(*env)->DeleteGlobalRef(env, f->feed);
+		g_free(f);
+	}
+	return id;
+}
+
+JNIEXPORT void JNICALL Java_android_hardware_SensorManager_nativeUnsubscribe(JNIEnv *env, jclass clazz, jlong id)
+{
+	atl_sensors_unsubscribe((guint)id);
+}
+
+JNIEXPORT jboolean JNICALL Java_android_hardware_SensorManager_nativeRead(JNIEnv *env, jclass clazz, jint base, jfloatArray out)
+{
+	float v[3] = {0, 0, 0};
+	if (!atl_sensors_read(base, v))
+		return JNI_FALSE;
+	jsize len = (*env)->GetArrayLength(env, out);
+	int n = atl_sensors_n_values(base);
+	(*env)->SetFloatArrayRegion(env, out, 0, n < len ? n : len, v);
+	return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL Java_android_hardware_SensorManager_nativeVirtualSetOrientation(JNIEnv *env, jclass clazz, jstring orientation)
+{
+	const char *o = (*env)->GetStringUTFChars(env, orientation, NULL);
+	jboolean ok = atl_sensors_virtual_set_orientation(o);
+	(*env)->ReleaseStringUTFChars(env, orientation, o);
+	return ok;
+}
+
+JNIEXPORT void JNICALL Java_android_hardware_SensorManager_nativeVirtualSetTilt(JNIEnv *env, jclass clazz, jdouble pitch, jdouble roll)
+{
+	atl_sensors_virtual_set_tilt(pitch, roll);
+}
+
+JNIEXPORT void JNICALL Java_android_hardware_SensorManager_nativeVirtualShake(JNIEnv *env, jclass clazz, jdouble seconds)
+{
+	atl_sensors_virtual_shake(seconds);
+}
+
+JNIEXPORT void JNICALL Java_android_hardware_SensorManager_nativeVirtualSetLight(JNIEnv *env, jclass clazz, jdouble lux)
+{
+	atl_sensors_virtual_set_light(lux);
+}
+
+JNIEXPORT void JNICALL Java_android_hardware_SensorManager_nativeVirtualSetProximity(JNIEnv *env, jclass clazz, jboolean near)
+{
+	atl_sensors_virtual_set_proximity(near);
+}
+
+JNIEXPORT void JNICALL Java_android_hardware_SensorManager_nativeVirtualSetHeading(JNIEnv *env, jclass clazz, jdouble degrees)
+{
+	atl_sensors_virtual_set_heading(degrees);
+}
+
+JNIEXPORT void JNICALL Java_android_hardware_SensorManager_nativeVirtualReset(JNIEnv *env, jclass clazz)
+{
+	atl_sensors_virtual_reset();
 }

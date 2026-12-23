@@ -196,6 +196,7 @@ libtranslationlayer_so = shared_library('translation_layer_main', [
                                                                   	'src/api-impl-jni/graphics/android_graphics_drawable_DrawableContainer.c',
                                                                   	'src/api-impl-jni/graphics/android_graphics_drawable_NinePatchDrawable.c',
                                                                   	'src/api-impl-jni/location/android_location_LocationManager.c',
+                                                                  	'src/api-impl-jni/location/mock.c',
                                                                   	'src/api-impl-jni/media/android_media_MediaCodec.c',
                                                                   	'src/api-impl-jni/media/android_media_MediaPlayer.c',
                                                                   	'src/api-impl-jni/media/android_media_session_MediaSession.c',
@@ -205,6 +206,9 @@ libtranslationlayer_so = shared_library('translation_layer_main', [
                                                                   	'src/api-impl-jni/os/android_os_Process.c',
                                                                   	'src/api-impl-jni/security/android_security_keystore_AndroidKeyStore.c',
                                                                   	'src/api-impl-jni/sensors/android_hardware_SensorManager.c',
+                                                                  	'src/api-impl-jni/sensors/sensor_backend.c',
+                                                                  	'src/api-impl-jni/sensors/sensor_proxy.c',
+                                                                  	'src/api-impl-jni/sensors/virtual_sensors_dbus.c',
                                                                   	'src/api-impl-jni/text/android_text_Layout.c',
                                                                   	'src/api-impl-jni/util.c',
                                                                   	'src/api-impl-jni/handle_cache.c',
@@ -291,3 +295,17 @@ executable('android-translation-layer', [
 
 # su shim for per-app settings (tracker#1019 P12)
 subdir('onii/su-shim')
+
+# P10 sensors (tracker #1019): unit test of the iio-sensor-proxy client and the
+# sensor backend against a mock proxy on a peer-to-peer D-Bus connection
+test_atl_sensors = executable('test-atl-sensors', [
+                                'src/api-impl-jni/sensors/test_sensors.c',
+                                'src/api-impl-jni/sensors/sensor_backend.c',
+                                'src/api-impl-jni/sensors/sensor_proxy.c',
+                                'src/api-impl-jni/sensors/virtual_sensors_dbus.c',
+                              ],
+                              dependencies: [dependency('gio-2.0'), cc.find_library('m', required: false)],
+                              install: false)
+test('atl-sensors-proxy', test_atl_sensors, args: ['proxy'], timeout: 60)
+test('atl-sensors-virtual', test_atl_sensors, args: ['virtual'], timeout: 60)
+test('atl-sensors-iio', test_atl_sensors, args: ['iio'], timeout: 60)

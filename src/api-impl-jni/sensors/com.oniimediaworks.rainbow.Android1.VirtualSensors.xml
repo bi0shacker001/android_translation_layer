@@ -1,0 +1,40 @@
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<!-- SPDX-License-Identifier: GPL-3.0-only
+     Spec: VirtualSensors.md in this directory. Exported by every ATL app process
+     on the session bus, at /com/oniimediaworks/rainbow/Android1/VirtualSensors,
+     reachable through the process's well-known name (the app id). -->
+<node>
+  <interface name="com.oniimediaworks.rainbow.Android1.VirtualSensors">
+    <method name="SetOrientation">
+      <arg name="orientation" type="s" direction="in"/>
+    </method>
+    <method name="SetTilt">
+      <arg name="pitch_degrees" type="d" direction="in"/>
+      <arg name="roll_degrees" type="d" direction="in"/>
+    </method>
+    <method name="Shake">
+      <arg name="seconds" type="d" direction="in"/>
+    </method>
+    <method name="SetLight">
+      <arg name="lux" type="d" direction="in"/>
+    </method>
+    <method name="SetProximity">
+      <arg name="near" type="b" direction="in"/>
+    </method>
+    <method name="SetHeading">
+      <arg name="degrees" type="d" direction="in"/>
+    </method>
+    <method name="SetMockLocation">
+      <arg name="latitude" type="d" direction="in"/>
+      <arg name="longitude" type="d" direction="in"/>
+      <arg name="altitude" type="d" direction="in"/>
+      <arg name="accuracy" type="d" direction="in"/>
+    </method>
+    <method name="ClearMockLocation"/>
+    <method name="Reset"/>
+    <property name="Version" type="u" access="read"/>
+    <property name="Sources" type="a{ss}" access="read"/>
+    <property name="Orientation" type="s" access="read"/>
+  </interface>
+</node>
