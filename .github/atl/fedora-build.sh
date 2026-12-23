@@ -84,6 +84,15 @@ meson test -C "$work/apps-build" --print-errorlogs
 meson install -C "$work/apps-build" --no-rebuild
 test -x "$prefix/bin/rainbow-android-apps"
 test -s "$prefix/share/applications/com.oniimediaworks.rainbow.AndroidApps.desktop"
+# The ATL runtime service (tracker #1019 P2), into the same prefix; the spec puts its D-Bus
+# activation file and user unit where the session finds them. dbus-daemon is for its D-Bus test.
+dnf -y install --setopt=install_weak_deps=False cargo rust dbus-daemon
+meson setup "$work/service-build" "$root/onii/service" --prefix="$prefix" --libdir=lib
+meson compile -C "$work/service-build"
+meson test -C "$work/service-build" --print-errorlogs
+meson install -C "$work/service-build" --no-rebuild
+test -x "$prefix/libexec/rainbow-android-service"
+test -x "$prefix/bin/rainbow-android-ctl"
 # Receipts and a Fedora-native install tree are build outputs. Do not publish
 # a DNF package or claim app compatibility from a successful compile.
 git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD > out/source-revision.txt
