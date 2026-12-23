@@ -126,8 +126,9 @@ QVariantList Backend::parseList(const QByteArray &json, QString *error)
 		result.append(app);
 	}
 	std::sort(result.begin(), result.end(), [](const QVariant &a, const QVariant &b) {
-		return QString::localeAwareCompare(a.toMap().value(QStringLiteral("label")).toString(),
-		                                   b.toMap().value(QStringLiteral("label")).toString()) < 0;
+		// Case-insensitive, also where no locale is set.
+		return QString::localeAwareCompare(a.toMap().value(QStringLiteral("label")).toString().toCaseFolded(),
+		                                   b.toMap().value(QStringLiteral("label")).toString().toCaseFolded()) < 0;
 	});
 	return result;
 }
