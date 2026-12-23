@@ -18,7 +18,9 @@ mkdir -p "$work" "$repo"
 cp -r "$root/.github/atl/apk/deps/." "$work/"
 cp -r "$root/.github/atl/apk/onii-atl" "$work/"
 revision=$(git -c safe.directory="$root" -C "$root" rev-parse HEAD)
-date=$(git -c safe.directory="$root" -C "$root" show -s --format=%cd --date=format:%Y%m%d HEAD)
+# Commit time to the second (UTC), so two builds from one day still get rising versions
+# and apk upgrade picks up the newer one.
+date=$(TZ=UTC0 git -c safe.directory="$root" -C "$root" show -s --format=%cd --date=format-local:%Y%m%d%H%M%S HEAD)
 export ATL_PKGVER="0_git$date" ATL_REVISION="${revision:0:12}"
 git -c safe.directory="$root" -C "$root" archive --format=tar.gz --prefix="onii-atl-$ATL_PKGVER/" \
   -o "$work/onii-atl/onii-atl-$ATL_PKGVER.tar.gz" HEAD
