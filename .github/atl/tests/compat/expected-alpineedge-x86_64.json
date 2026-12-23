@@ -22,6 +22,7 @@
   "probe.check_signatures_v2": "pass",
   "probe.display_metrics": "pass",
   "probe.files_persist": "pass",
+  "probe.gamepad_api": "pass",
   "probe.installed_applications": "pass",
   "probe.installed_packages": "pass",
   "probe.job_cancel": "pass",

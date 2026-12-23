@@ -54,6 +54,10 @@ if layer_shell_dep.found()
   add_project_arguments('-DATL_HAS_OSK', language: 'c')
 endif
 
+# game controllers through libmanette (tracker #1019, P7)
+extra_deps += [ dependency('manette-0.2') ]
+extra_jni_srcs += [ 'src/api-impl-jni/input/gamepad.c' ]
+
 # hax.jar
 subdir('src/api-impl')
 
