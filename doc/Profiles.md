@@ -27,6 +27,7 @@ Version 1.
 | `<profile base>/…` | Exactly the per-package layout of `doc/PackageState.md` (`_installed_apks_/`, `<package>_/`, `_registry_/`), relative to the profile base. |
 | `<profile base>/storage/` | The profile's shared storage (Android's external storage), see "Shared storage". |
 | `<base>/_profiles_/<id>.json` | The profile record (below). `personal.json` may be absent; then the defaults below apply. |
+| `<base>/_profiles_/.last-user-id` | The highest Android user id handed out so far (a decimal number), so a deleted profile's id is never given out again. |
 | `<base>/_apks_/<sha256>.apk` | Content-addressed APK store. A profile's `_installed_apks_/<package>.apk` is a hard link to the file here when both are on one file system, else a copy. The store file is removed when no profile links it. |
 
 Only the runtime service writes `_profiles_/`, `profiles/` (creating or removing a
@@ -54,7 +55,7 @@ profile base) and `_apks_/`. ATL reads them.
   - `private`: data stored encrypted; `state` is `locked` until unlocked, and the
     profile's menu entries, launcher results and notifications are hidden while locked.
     The encryption mechanism is chosen by tracker#1019 piece P18 and recorded here when
-    built.
+    built. A new private profile starts unlocked, as Android's private space does after setup.
   - `disposable`: the runtime service deletes the profile when its last app process ends.
 - `color`: `#rrggbb`, used for badges and the colour bar in lists.
 - `securityProfile`: the name of the security profile (Environment Manager, tracker#1008
@@ -82,7 +83,8 @@ profile base) and `_apks_/`. ATL reads them.
 | `personal` | `<package>` (unchanged) |
 | any other | `<package>.p_<id>`, with every `-` in the id written as `_` |
 
-GApplication ids must be valid D-Bus names, so no other separator is used. The same app
+GApplication ids must be valid D-Bus names, so no other separator is used. The app's cache directory follows the
+same id: `/tmp/atl_cache/<package>/` in `personal`, `/tmp/atl_cache/<package>.p_<id>/` elsewhere. The same app
 can run in several profiles at once because the ids differ. Menu entries for profiles
 other than `personal` are named `<App label> (<profile name>)` and carry
 `X-Rainbow-Android-Profile=<id>` beside `X-Rainbow-Android-App=true`.

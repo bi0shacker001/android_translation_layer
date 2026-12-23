@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The ATL runtime service (doc/RuntimeService.md, mytop-project/tracker#1019 piece P2).
+[package]
+name = "rainbow-android-service"
+version = "0.1.0"
+edition = "2021"
+resolver = "3"
+rust-version = "1.87"
+license = "GPL-3.0-only"
+description = "Android profiles, package registry and app launching for the Android Translation Layer"
+publish = false
+
+[lib]
+name = "rainbow_android"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rainbow-android-service"
+path = "src/main.rs"
+
+[[bin]]
+name = "rainbow-android-ctl"
+path = "src/bin/rainbow-android-ctl.rs"
+
+[features]
+# Lets the integration tests call management methods from any program (never in packages).
+testing = []
+
+[dependencies]
+zbus = { version = "5", default-features = false, features = ["async-io"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+tar = { version = "0.4", default-features = false }
+libc = "0.2"
+
+[profile.release]
+lto = "thin"
+strip = "debuginfo"

@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[Unit]
+Description=Android apps runtime service (ATL profiles and packages)
+Documentation=https://github.com/bi0shacker001/android_translation_layer/blob/develop/doc/RuntimeService.md
+
+[Service]
+Type=dbus
+BusName=com.oniimediaworks.rainbow.Android1
+ExecStart=@LIBEXECDIR@/rainbow-android-service
