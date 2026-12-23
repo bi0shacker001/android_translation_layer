@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+option('atl_command', type: 'string', value: '/usr/bin/android-translation-layer',
+  description: 'ATL command the service runs (the packaging wrapper on Fedora)')
+option('systemduserunitdir', type: 'string', value: '',
+  description: 'Directory for the systemd user unit (default: <prefix>/lib/systemd/user)')
