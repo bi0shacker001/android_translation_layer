@@ -72,6 +72,16 @@ public final class ApkBundle {
 		}
 	}
 
+	private static List<String> signersOf(PackageInfo info) throws IOException {
+		try {
+			return ApkInspector.signers(info);
+		} catch (IOException e) {
+			throw e;
+		} catch (Exception e) {
+			throw new IOException(e);
+		}
+	}
+
 	private static boolean isBaseName(String name) {
 		String lower = name.toLowerCase();
 		return lower.equals("base.apk") || lower.equals("base-master.apk");
@@ -146,7 +156,7 @@ public final class ApkBundle {
 		PackageInfo baseInfo = PackageManager.readArchive(base.getPath(), PackageManager.GET_SIGNATURES);
 		if (baseInfo == null)
 			throw new IOException("The base APK in " + bundle.getName() + " is not an Android app (it may be encrypted)");
-		List<String> baseSigners = ApkInspector.signers(baseInfo);
+		List<String> baseSigners = signersOf(baseInfo);
 		String abi = ApkInspector.nativeAbi();
 
 		result.apks.add(base);
@@ -158,7 +168,7 @@ public final class ApkBundle {
 				throw new IOException(apk.getName() + " in " + bundle.getName() + " is not an Android app (it may be encrypted)");
 			if (!baseInfo.packageName.equals(info.packageName))
 				throw new IOException(apk.getName() + " belongs to " + info.packageName + ", not " + baseInfo.packageName);
-			if (baseSigners.isEmpty() || !baseSigners.equals(ApkInspector.signers(info)))
+			if (baseSigners.isEmpty() || !baseSigners.equals(signersOf(info)))
 				throw new IOException(apk.getName() + " is not signed by the same key as the base APK");
 			List<String> abis;
 			try (ZipFile zip = new ZipFile(apk)) {
