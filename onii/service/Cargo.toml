@@ -27,7 +27,7 @@ path = "src/bin/rainbow-android-ctl.rs"
 testing = []
 
 [dependencies]
-zbus = { version = "5", default-features = false, features = ["async-io"] }
+zbus = "5"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
