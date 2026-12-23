@@ -259,6 +259,51 @@ class Run:
                  f"prompt shown; windows: {titles}" if ok else f"asked={asked} windows={titles} problem={problem}: {self.tail(text)}",
                  screen)
 
+    def t1_inspect(self, fixtures):
+        """--inspect describes an APK without running it (tracker #1011, screen B)."""
+        def inspect(path):
+            code, out, err = self.cli(['--inspect', path])
+            try:
+                return code, json.loads(out), err
+            except Exception as e:
+                return code, None, f'not JSON: {e}: {self.tail(out + err)}'
+        code, info, err = inspect(f'{self.fixtures_dir}/atl-probe.apk')
+        ok = (code == 0 and info and info.get('packageName') == PROBE_PKG and info.get('signers')
+              and info.get('verdict') == 'reinstall' and info.get('cannotRun') is None and info.get('nativeAbi') == HOST_ABI)
+        self.row('t1.inspect', 'pass' if ok else 'fail',
+                 f"{info.get('label')} {info.get('versionName')} target {info.get('targetSdk')}, verdict {info.get('verdict')}, "
+                 f"{len(info.get('permissions') or [])} permissions" if info else f'exit {code}: {err}')
+        foreign = next((f for f in fixtures if f['abis'] and HOST_ABI not in f['abis']), None)
+        if foreign:
+            code, info, err = inspect(f"{self.fixtures_dir}/{foreign['file']}")
+            ok = code == 0 and info and info.get('verdict') == 'cannot-run' and info.get('cannotRun')
+            self.row('t1.inspect_cannot_run', 'pass' if ok else 'fail',
+                     f"{foreign['file']}: {info.get('cannotRun')}" if info else f'exit {code}: {err}')
+        bogus = f'{self.out}/not-an-app.apk'
+        with open(bogus, 'w') as f:
+            f.write('this is not a zip file\n')
+        code, out, err = self.cli(['--inspect', bogus])
+        self.row('t1.inspect_rejects_non_apk', 'pass' if code != 0 and not out.strip() else 'fail',
+                 f'exit {code}' + (f', stdout: {out[:80]}' if out.strip() else ''))
+
+    def t1_menu_entry(self):
+        """--install --no-portal writes the menu entry and icon itself; --uninstall removes them."""
+        pkg = self.peer
+        entry = f"{self.env['XDG_DATA_HOME']}/applications/{pkg}.desktop"
+        code, out, err = self.cli(['--install', '--no-portal', f'{self.fixtures_dir}/AdaptiveIconDemo.apk'])
+        text = open(entry).read() if os.path.isfile(entry) else ''
+        icon = re.search(r'^Icon=(.+)$', text, re.M)
+        ok = (code == 0 and 'X-Rainbow-Android-App=true' in text and f'--gapplication-app-id {pkg} ' in text
+              and icon and os.path.isfile(icon.group(1)) and os.path.getsize(icon.group(1)) > 0)
+        self.row('t1.menu_entry', 'pass' if ok else 'fail',
+                 f"{os.path.basename(entry)} with icon {os.path.basename(icon.group(1))}" if ok
+                 else f"exit {code} entry={bool(text)} icon={icon.group(1) if icon else None}: {self.tail(out + err)}")
+        code, out, err = self.cli(['--uninstall', pkg])
+        icons = glob.glob(f'{self.data}/_registry_/{pkg}.icon.*')
+        ok = code == 0 and not os.path.exists(entry) and not icons
+        self.row('t1.menu_entry_removed', 'pass' if ok else 'fail',
+                 'menu entry and icon removed' if ok else f'exit {code} entry={os.path.exists(entry)} icons={icons}: {self.tail(out + err)}')
+
     def t1_uninstall(self):
         installed = f'{self.data}/_installed_apks_/{PROBE_PKG}.apk'
         data = f'{self.data}/{PROBE_PKG}_'
@@ -360,7 +405,8 @@ def main():
     fixtures = json.load(open(f'{a.fixtures}/fixtures.json'))
     run.start_sway()
     try:
-        for step in (lambda: run.t1_install(fixtures), run.t2_probe, run.t2_permission_prompt, run.t1_uninstall, lambda: run.t3_apps(fixtures)):
+        for step in (lambda: run.t1_install(fixtures), lambda: run.t1_inspect(fixtures), run.t2_probe, run.t2_permission_prompt,
+                     run.t1_menu_entry, run.t1_uninstall, lambda: run.t3_apps(fixtures)):
             try:
                 step()
             except Exception as e:

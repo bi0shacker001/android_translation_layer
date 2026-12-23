@@ -14,6 +14,19 @@ All paths are under the data base: `$ANDROID_APP_DATA_DIR`, default
 | `<package>_/lib/` | ATL | Native libraries extracted from the APK. Removed by `--uninstall --keep-data`. |
 | `_registry_/<package>.json` | the installer service (not ATL) | Reserved for the package record (version, signers, install source). |
 | `_registry_/<package>.grants.json` | ATL's permission prompt, a settings page | Runtime permission answers (below). |
+| `_registry_/<package>.icon.<png\|webp\|jpg\|svg>` | `--install --no-portal` | The menu icon. Removed by `--uninstall`. |
+
+Outside the data base:
+
+| Path | Written by | Meaning |
+|---|---|---|
+| `$XDG_DATA_HOME/applications/<package>.desktop` | `--install --no-portal` | Menu entry, marked `X-Rainbow-Android-App=true`. `--uninstall` removes it only when that mark is there and its `Exec` names this package and APK. |
+| `$XDG_DATA_HOME/dbus-1/services/<package>.service` | `--install` | D-Bus activation of the app. |
+| `$XDG_CONFIG_HOME/atl/webview-allowlist` | a settings page | Packages allowed to use WebView, one per line, `#` comments. |
+| `/tmp/atl_cache/<package>/` | ATL | The app's cache directory. Clearing it is always safe. |
+
+`--install` without `--no-portal` asks the XDG desktop portal to add the menu entry,
+which shows its own confirmation; the portal keeps that entry in its own directory.
 
 An APK launched from anywhere else is not installed; its data directory is keyed by
 its file name, as upstream does.
@@ -39,3 +52,44 @@ its file name, as upstream does.
 - A file that cannot be parsed is treated as empty, and is not overwritten until the
   next answer is given.
 - Readers must not follow symbolic links for `_registry_` or the file.
+
+## `--inspect FILE.apk`, version 1
+
+Prints one JSON object describing the APK. It reads the manifest, signatures and file
+list, and never runs the APK's code. Exit status 1 and no output when the file is not an
+Android app.
+
+```json
+{
+  "version": 1,
+  "path": "/home/me/Downloads/app.apk",
+  "packageName": "org.example.app",
+  "label": "Example",
+  "versionName": "2.1",
+  "versionCode": 21,
+  "minSdk": 21,
+  "targetSdk": 34,
+  "size": 4194304,
+  "permissions": ["android.permission.INTERNET"],
+  "abis": ["arm64-v8a", "x86_64"],
+  "nativeAbi": "x86_64",
+  "cannotRun": null,
+  "signers": ["<sha-256 of each signing certificate, lower-case hex>"],
+  "playIntegrity": false,
+  "iconType": "png",
+  "icon": "<base64>",
+  "installed": { "versionName": "2.0", "versionCode": 20, "signers": ["..."] },
+  "verdict": "update"
+}
+```
+
+- `abis` lists the native-code folders in the APK; empty means Java only.
+- `cannotRun` is a sentence when the APK has native code but none for `nativeAbi`.
+- `playIntegrity` is true when the code names a Play Integrity or SafetyNet client;
+  such apps usually refuse to run outside Google-certified Android.
+- `icon` and `iconType` are present only for a raster icon (adaptive and vector icons
+  are drawn at install time).
+- `installed` is present when the package is installed.
+- `verdict` is one of `install`, `update`, `reinstall`, `downgrade`,
+  `signer-mismatch` (different or no signers than the installed copy) or `cannot-run`.
+  A manager must refuse `signer-mismatch`, and ask before `downgrade`.

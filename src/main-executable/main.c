@@ -232,6 +232,7 @@ struct jni_callback_data {
 	uint32_t window_height;
 	gboolean install;
 	gboolean install_internal;
+	gboolean no_portal;
 	char *prgname;
 	char **extra_jvm_options;
 	char **extra_string_keys;
@@ -239,6 +240,68 @@ struct jni_callback_data {
 };
 
 static char *uri_option = NULL;
+
+/*
+ * --install --no-portal (tracker #1011): the Android apps manager has already asked the person, so
+ * the menu entry is written directly instead of through the portal's second confirmation. The icon
+ * goes to <base>/_registry_/<package>.icon.<ext> and the entry to $XDG_DATA_HOME/applications,
+ * marked X-Rainbow-Android-App so that uninstall knows it may remove it (doc/PackageState.md).
+ */
+static gboolean write_own_launcher(const char *base, const char *package, const char *label, GBytes *icon, const char *icon_ext, const char *entry)
+{
+	g_autofree char *registry = g_build_filename(base, "_registry_", NULL);
+	struct stat st;
+	if (g_mkdir_with_parents(registry, 0700) || lstat(registry, &st) || !S_ISDIR(st.st_mode)) {
+		fprintf(stderr, "error: can't use %s\n", registry);
+		return FALSE;
+	}
+	g_autofree char *icon_path = NULL;
+	if (icon && icon_ext) {
+		g_autofree char *icon_name = g_strdup_printf("%s.icon.%s", package, icon_ext);
+		icon_path = g_build_filename(registry, icon_name, NULL);
+		GError *err = NULL;
+		if (!g_file_set_contents(icon_path, g_bytes_get_data(icon, NULL), g_bytes_get_size(icon), &err)) {
+			fprintf(stderr, "error: can't write icon: %s\n", err->message);
+			return FALSE;
+		}
+	}
+	g_autofree char *apps = g_build_filename(g_get_user_data_dir(), "applications", NULL);
+	g_autofree char *file_name = g_strdup_printf("%s.desktop", package);
+	g_autofree char *path = g_build_filename(apps, file_name, NULL);
+	if (g_mkdir_with_parents(apps, 0755)) {
+		fprintf(stderr, "error: can't create %s\n", apps);
+		return FALSE;
+	}
+	if (lstat(path, &st) == 0) {
+		g_autofree char *old = NULL;
+		if (!S_ISREG(st.st_mode) || !g_file_get_contents(path, &old, NULL, NULL) || !strstr(old, "\nX-Rainbow-Android-App=true\n")) {
+			fprintf(stderr, "error: refusing to replace %s, which this tool did not write\n", path);
+			return FALSE;
+		}
+	}
+	g_autofree char *name = g_strdup(label && *label ? label : package);
+	g_strdelimit(name, "\n\r", ' ');
+	GString *out = g_string_new(entry);
+	g_string_append_printf(out, "Name=%s\n", name);
+	if (icon_path)
+		g_string_append_printf(out, "Icon=%s\n", icon_path);
+	g_string_append_printf(out, "StartupWMClass=%s\n"
+	                            "X-Rainbow-Android-App=true\n"
+	                            "Actions=app-info;uninstall;\n"
+	                            "\n[Desktop Action app-info]\nName=App info\nExec=rainbow-android-apps --app %s\n"
+	                            "\n[Desktop Action uninstall]\nName=Uninstall\nExec=rainbow-android-apps --uninstall %s\n",
+	                       package, package, package);
+	GError *err = NULL;
+	gboolean ok = g_file_set_contents(path, out->str, out->len, &err);
+	g_string_free(out, TRUE);
+	if (!ok) {
+		fprintf(stderr, "error: can't write %s: %s\n", path, err->message);
+		return FALSE;
+	}
+	printf("installed menu entry %s\n", path);
+	g_spawn_sync(NULL, (char *[]){"update-desktop-database", apps, NULL}, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+	return TRUE;
+}
 
 static void parse_string_extras(JNIEnv *env, char **extra_string_keys, jobject intent)
 {
@@ -419,6 +482,67 @@ static void load_framework(JNIEnv *env)
 	J__Runtime__loadLibrary(env, java_runtime, _JSTRING("translation_layer_main"), class_loader);
 }
 
+// Start a framework-only VM for a command-line query. Native and Java diagnostics
+// go to stderr; *output is the real stdout, for exactly one result document.
+static JNIEnv *cli_vm(char **base_out, int *output)
+{
+	const char *configured = g_getenv("ANDROID_APP_DATA_DIR");
+	char *base = configured && *configured ? g_canonicalize_filename(configured, NULL) :
+	                       g_build_filename(g_get_user_data_dir(), "android_translation_layer", NULL);
+	app_data_dir = g_strconcat(base, "/", NULL);
+	*base_out = base;
+	*output = dup(STDOUT_FILENO);
+	if (*output < 0 || dup2(STDERR_FILENO, STDOUT_FILENO) < 0)
+		return NULL;
+
+	g_autofree char *prefix = dex_directory();
+	g_autofree char *api = find_jar_or_die(API_IMPL_JAR_PATH_LOCAL, REL_API_IMPL_JAR_INSTALL_PATH, prefix);
+	g_autofree char *framework = find_jar_or_die(FRAMEWORK_RES_PATH_LOCAL, REL_FRAMEWORK_RES_INSTALL_PATH, prefix);
+	g_autofree char *natives = g_build_filename(prefix, REL_API_IMPL_NATIVES_INSTALL_PATH, NULL);
+	JNIEnv *env = create_vm(api, "", framework, NULL, natives, NULL, NULL, NULL);
+	if (!env)
+		return NULL;
+	(*env)->GetJavaVM(env, &jvm);
+	load_framework(env);
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionDescribe(env);
+		return NULL;
+	}
+	return env;
+}
+
+static gboolean write_output(JNIEnv *env, int output, jbyteArray bytes)
+{
+	jsize length = (*env)->GetArrayLength(env, bytes);
+	jbyte *data = (*env)->GetByteArrayElements(env, bytes, NULL);
+	if (!data)
+		return FALSE;
+	FILE *stream = fdopen(output, "w");
+	gboolean ok = stream && fwrite(data, 1, length, stream) == (size_t)length &&
+	              fputc('\n', stream) != EOF && fclose(stream) == 0;
+	(*env)->ReleaseByteArrayElements(env, bytes, data, JNI_ABORT);
+	return ok;
+}
+
+// Describe an APK file as one JSON document (doc/PackageState.md), without running its code.
+static int inspect_command(const char *file)
+{
+	g_autofree char *base = NULL;
+	int output;
+	g_autofree char *path = g_canonicalize_filename(file, NULL);
+	JNIEnv *env = cli_vm(&base, &output);
+	if (!env)
+		return 1;
+	jclass cls = (*env)->FindClass(env, "android/content/pm/ApkInspector");
+	jmethodID inspect = cls ? (*env)->GetStaticMethodID(env, cls, "inspect", "(Ljava/lang/String;)[B") : NULL;
+	jbyteArray bytes = inspect ? (*env)->CallStaticObjectMethod(env, cls, inspect, _JSTRING(path)) : NULL;
+	if ((*env)->ExceptionCheck(env) || !bytes) {
+		(*env)->ExceptionDescribe(env);
+		return 1;
+	}
+	return write_output(env, output, bytes) ? 0 : 1;
+}
+
 // Parse installed manifests in a framework-only VM. Keep native and Java
 // diagnostics off stdout so it contains exactly one JSON document.
 static int package_command(const char *package, gboolean keep_data, gboolean confirm)
@@ -429,25 +553,11 @@ static int package_command(const char *package, gboolean keep_data, gboolean con
 		return 1;
 	}
 
-	const char *configured = g_getenv("ANDROID_APP_DATA_DIR");
-	g_autofree char *base = configured && *configured ? g_canonicalize_filename(configured, NULL) :
-	                       g_build_filename(g_get_user_data_dir(), "android_translation_layer", NULL);
-	app_data_dir = g_strconcat(base, "/", NULL);
-	int output = dup(STDOUT_FILENO);
-	if (output < 0 || dup2(STDERR_FILENO, STDOUT_FILENO) < 0)
-		return 1;
-
-	g_autofree char *prefix = dex_directory();
-	g_autofree char *api = find_jar_or_die(API_IMPL_JAR_PATH_LOCAL, REL_API_IMPL_JAR_INSTALL_PATH, prefix);
-	g_autofree char *framework = find_jar_or_die(FRAMEWORK_RES_PATH_LOCAL, REL_FRAMEWORK_RES_INSTALL_PATH, prefix);
-	g_autofree char *natives = g_build_filename(prefix, REL_API_IMPL_NATIVES_INSTALL_PATH, NULL);
-	JNIEnv *env = create_vm(api, "", framework, NULL, natives, NULL, NULL, NULL);
+	g_autofree char *base = NULL;
+	int output;
+	JNIEnv *env = cli_vm(&base, &output);
 	if (!env)
 		return 1;
-	(*env)->GetJavaVM(env, &jvm);
-	load_framework(env);
-	if ((*env)->ExceptionCheck(env))
-		goto failure;
 	jclass cls = (*env)->FindClass(env, "android/content/pm/InstalledPackages");
 	if (!cls)
 		goto failure;
@@ -472,15 +582,7 @@ static int package_command(const char *package, gboolean keep_data, gboolean con
 		return status;
 	}
 
-	jsize length = (*env)->GetArrayLength(env, bytes);
-	jbyte *data = (*env)->GetByteArrayElements(env, bytes, NULL);
-	if (!data)
-		goto failure;
-	FILE *stream = fdopen(output, "w");
-	gboolean ok = stream && fwrite(data, 1, length, stream) == (size_t)length &&
-	              fputc('\n', stream) != EOF && fclose(stream) == 0;
-	(*env)->ReleaseByteArrayElements(env, bytes, data, JNI_ABORT);
-	return ok ? 0 : 1;
+	return write_output(env, output, bytes) ? 0 : 1;
 
 failure:
 	(*env)->ExceptionDescribe(env);
@@ -740,13 +842,15 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 			exit(1);
 		}
 
-		XdpPortal *portal = xdp_portal_new();
+		XdpPortal *portal = d->no_portal || d->install_internal ? NULL : xdp_portal_new();
 
 		const char *app_label = _CSTRING(J__Application__get_app_label(env, application_object));
 		if ((*env)->ExceptionCheck(env))
 			(*env)->ExceptionDescribe(env);
 
 		GVariant *icon_serialized = NULL;
+		GBytes *icon_copy = NULL; /* kept for --no-portal, which writes the icon itself */
+		const char *icon_ext = NULL;
 		if (!d->install_internal) {
 			if (app_icon_path) {
 				/* we can import the icon as-is */
@@ -756,6 +860,8 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 				GBytes *icon_bytes = g_mapped_file_get_bytes(icon_file);
 				GIcon *icon = g_bytes_icon_new(icon_bytes);
 				icon_serialized = g_icon_serialize(icon);
+				icon_copy = g_bytes_new(g_bytes_get_data(icon_bytes, NULL), g_bytes_get_size(icon_bytes));
+				icon_ext = g_str_has_suffix(app_icon_path, ".webp") ? "webp" : g_str_has_suffix(app_icon_path, ".jpg") ? "jpg" : "png";
 				g_object_unref(icon);
 				g_bytes_unref(icon_bytes);
 				g_mapped_file_unref(icon_file);
@@ -778,6 +884,8 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 				GBytes *icon_bytes = g_string_free_to_bytes(svg_string);
 				GIcon *icon = g_bytes_icon_new(icon_bytes);
 				icon_serialized = g_icon_serialize(icon);
+				icon_copy = g_bytes_ref(icon_bytes);
+				icon_ext = "svg";
 				g_object_unref(icon);
 				g_bytes_unref(icon_bytes);
 			}
@@ -847,6 +955,11 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 		g_string_free(exec_cmd, TRUE);
 		if (supported_mime_types)
 			g_string_append_printf(desktop_entry, "MimeType=%s\n", supported_mime_types);
+		if (d->no_portal) {
+			gboolean ok = write_own_launcher(app_data_dir_base, package_name, app_label, icon_copy, icon_ext, desktop_entry->str);
+			g_string_free(desktop_entry, TRUE);
+			exit(ok ? 0 : 1);
+		}
 		struct dynamic_launcher_callback_data *cb_data = g_new(struct dynamic_launcher_callback_data, 1);
 		cb_data->desktop_file_id = g_strdup_printf("%s.desktop", package_name);
 		cb_data->desktop_entry = g_string_free(desktop_entry, FALSE);
@@ -953,6 +1066,7 @@ void init_cmd_parameters(GApplication *app, struct jni_callback_data *d)
 		{ "window-height",    'h', 0, G_OPTION_ARG_INT,          &d->window_height,             "window height to launch with (some apps react poorly to runtime window size adjustments)",     "HEIGHT"        },
 		{ "install",          'i', 0, G_OPTION_ARG_NONE,         &d->install,                   "install .desktop file for the given apk",                                                      NULL            },
 		{ "install-internal",  0 , 0, G_OPTION_ARG_NONE,         &d->install_internal,          "copy an apk to _installed_apks_ but don't create a desktop entry",                             NULL            },
+		{ "no-portal",         0 , 0, G_OPTION_ARG_NONE,         &d->no_portal,                 "with --install: write the desktop entry and icon directly instead of asking the portal",      NULL            },
 		{ "extra-jvm-option", 'X', 0, G_OPTION_ARG_STRING_ARRAY, &d->extra_jvm_options,         "pass an additional option directly to art (e.g -X \"-verbose:jni\")",                          "\"OPTION\""    },
 		{ "extra-string-key", 'e', 0, G_OPTION_ARG_STRING_ARRAY, &d->extra_string_keys,         "pass a string extra (-e key=value)",                                                           "\"KEY=VALUE\"" },
 		{ "sdk-int",           0 , 0, G_OPTION_ARG_STRING,       &d->sdk_int,                   "shorthand for -X \"-DBuild.VERSION.SDK_INT=<version>\"",                                                           "SDK_INT" },
@@ -1014,6 +1128,8 @@ int main(int argc, char **argv)
 
 	libc_bio_set_apply_path_overrides_func(apply_path_overrides);
 
+	if (argc == 3 && !strcmp(argv[1], "--inspect"))
+		return inspect_command(argv[2]);
 	if (argc > 1 && (!strcmp(argv[1], "--list") || !strcmp(argv[1], "--uninstall") ||
 	                 !strcmp(argv[1], "--confirm-uninstall") || !strcmp(argv[1], "--keep-data") ||
 	                 g_str_has_prefix(argv[1], "--uninstall=")))
@@ -1026,6 +1142,7 @@ int main(int argc, char **argv)
 	callback_data->window_height = 540;
 	callback_data->install = FALSE;
 	callback_data->install_internal = FALSE;
+	callback_data->no_portal = FALSE;
 	callback_data->prgname = argv[0];
 	callback_data->extra_jvm_options = NULL;
 	callback_data->extra_string_keys = NULL;
@@ -1037,6 +1154,8 @@ int main(int argc, char **argv)
 	init_cmd_parameters(G_APPLICATION(app), callback_data);
 	g_application_set_option_context_description(G_APPLICATION(app),
 	    "  --list                              List installed packages as JSON\n"
+	    "  --inspect FILE.apk                  Describe an APK as JSON without running it\n"
+	    "  --install --no-portal FILE.apk      Install and write the menu entry directly, without the portal\n"
 	    "  --uninstall PACKAGE [--keep-data]   Remove an installed package, optionally retaining its data");
 	g_application_set_option_context_summary(G_APPLICATION(app), "a translation layer for running android applications natively on Linux");
 

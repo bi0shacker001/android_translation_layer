@@ -105,6 +105,35 @@ static gboolean remove_launcher(const char *package, const char *apk)
 	return TRUE;
 }
 
+/* A menu entry written by --install --no-portal (doc/PackageState.md), and its icon. */
+static gboolean remove_own_launcher(const char *base, const char *package, const char *apk)
+{
+	g_autofree char *id = g_strconcat(package, ".desktop", NULL);
+	g_autofree char *path = g_build_filename(g_get_user_data_dir(), "applications", id, NULL);
+	struct stat st;
+	if (lstat(path, &st) < 0)
+		return errno == ENOENT;
+	g_autofree char *contents = NULL;
+	if (!S_ISREG(st.st_mode) || !g_file_get_contents(path, &contents, NULL, NULL))
+		return FALSE;
+	if (!strstr(contents, "\nX-Rainbow-Android-App=true\n"))
+		return TRUE; // not ours; leave it alone
+	if (!matches_install(contents, "Desktop Entry", package, apk)) {
+		g_printerr("Refusing to remove unrelated menu entry %s\n", path);
+		return FALSE;
+	}
+	if (unlink(path))
+		return FALSE;
+	const char *types[] = {"png", "webp", "jpg", "svg"};
+	for (int i = 0; i < G_N_ELEMENTS(types); i++) {
+		g_autofree char *icon_name = g_strdup_printf("%s.icon.%s", package, types[i]);
+		g_autofree char *icon = g_build_filename(base, "_registry_", icon_name, NULL);
+		if (unlink(icon) && errno != ENOENT)
+			return FALSE;
+	}
+	return TRUE;
+}
+
 static void confirmed(GObject *dialog, GAsyncResult *result, gpointer data)
 {
 	*(int *)data = gtk_alert_dialog_choose_finish(GTK_ALERT_DIALOG(dialog), result, NULL);
@@ -163,7 +192,7 @@ int uninstall_package(const char *base, const char *package, const char *label, 
 		}
 	}
 
-	if (!remove_launcher(package, apk))
+	if (!remove_own_launcher(base, package, apk) || !remove_launcher(package, apk))
 		return 1;
 	if (file >= 0 && unlinkat(bus, service, 0))
 		return 1;
