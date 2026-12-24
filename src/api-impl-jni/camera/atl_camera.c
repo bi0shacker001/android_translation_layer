@@ -24,6 +24,7 @@
 #include <spa/param/video/mjpg-utils.h>
 #include <spa/param/video/raw-utils.h>
 #include <spa/pod/builder.h>
+#include <spa/utils/result.h>
 
 #include <libavcodec/avcodec.h>
 #include <libavutil/imgutils.h>
