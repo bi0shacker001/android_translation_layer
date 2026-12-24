@@ -75,6 +75,7 @@
   "probe.share_grant_media": "pass",
   "probe.share_mediastore_insert": "pass",
   "probe.sqlite": "pass",
+  "probe.window_pip": "pass",
   "t1.data_dir_peer": "pass",
   "t1.data_dir_probe": "pass",
   "t1.data_dir_v2_peer": "pass",
