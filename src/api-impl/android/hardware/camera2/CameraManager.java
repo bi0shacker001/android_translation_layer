@@ -7,6 +7,7 @@ import android.hardware.camera2.impl.ATLCameraDevice;
 import android.hardware.camera2.impl.ATLDispatcher;
 import android.hardware.camera2.params.StreamConfigurationMap;
 import android.os.Handler;
+import android.util.Range;
 import android.util.Rational;
 import android.util.Size;
 import android.util.SizeF;
@@ -89,6 +90,11 @@ public final class CameraManager {
 		c.set(CameraCharacteristics.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES, new int[] {CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_AUTO});
 		c.set(CameraCharacteristics.CONTROL_AE_AVAILABLE_MODES, new int[] {CameraMetadata.CONTROL_AE_MODE_ON});
 		c.set(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP, new Rational(1, 1));
+		@SuppressWarnings("unchecked")
+		Range<Integer>[] fps = (Range<Integer>[])new Range[] {new Range<Integer>(15, 30), new Range<Integer>(30, 30)};
+		c.set(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES, fps);
+		c.set(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE, new Range<Integer>(0, 0));
+		c.set(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE, new Range<Float>(1.0f, 1.0f));
 		c.set(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE, false);
 		c.set(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES, new int[] {CameraMetadata.CONTROL_AF_MODE_OFF});
 		c.set(CameraCharacteristics.CONTROL_AVAILABLE_EFFECTS, new int[] {CameraMetadata.CONTROL_EFFECT_MODE_OFF});

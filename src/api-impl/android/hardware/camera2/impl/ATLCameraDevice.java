@@ -11,6 +11,7 @@ import android.hardware.camera2.TotalCaptureResult;
 import android.hardware.camera2.params.OutputConfiguration;
 import android.hardware.camera2.params.SessionConfiguration;
 import android.os.Handler;
+import android.util.Range;
 import android.view.Surface;
 import java.util.ArrayList;
 import java.util.List;
@@ -67,6 +68,7 @@ public final class ATLCameraDevice extends CameraDevice {
 		b.set(CaptureRequest.CONTROL_CAPTURE_INTENT, intent);
 		b.set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO);
 		b.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON);
+		b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, new Range<Integer>(15, 30));
 		b.set(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE, CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_AUTO);
 		b.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, 0);
 		b.set(CaptureRequest.CONTROL_AE_LOCK, false);

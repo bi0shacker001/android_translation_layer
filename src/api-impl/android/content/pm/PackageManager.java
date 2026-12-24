@@ -2222,12 +2222,27 @@ public class PackageManager {
 			case "android.hardware.touchscreen.multitouch.distinct":
 				return true;
 			case FEATURE_AUTOMOTIVE:
-				return System.getenv("ATL_IS_AUTOMOTIVE") != null;
+				return android.atl.ATLAppSettings.current().isAutomotive();
 			case FEATURE_LEANBACK:
 			case FEATURE_TELEVISION:
-				return System.getenv("ATL_IS_TELEVISION") != null;
+				return android.atl.ATLAppSettings.current().isTelevision();
 			case FEATURE_WATCH:
-				return System.getenv("ATL_IS_WATCH") != null;
+				return android.atl.ATLAppSettings.current().isWatch();
+			// cameras (tracker #1019, P8): what ATL's camera backend finds
+			case FEATURE_CAMERA_ANY:
+				return android.hardware.camera2.impl.ATLCameraBackend.hasCamera();
+			case FEATURE_CAMERA:
+				return android.hardware.camera2.impl.ATLCameraBackend.hasCamera(0 /* back */);
+			case FEATURE_CAMERA_FRONT:
+				return android.hardware.camera2.impl.ATLCameraBackend.hasCamera(1 /* front */);
+			case FEATURE_CAMERA_AUTOFOCUS:
+			case FEATURE_CAMERA_FLASH:
+			case "android.hardware.camera.external":
+			case "android.hardware.camera.level.full":
+			case "android.hardware.camera.capability.manual_sensor":
+			case "android.hardware.camera.capability.manual_post_processing":
+			case "android.hardware.camera.capability.raw":
+				return false;
 			default:
 				Slog.e(TAG, "!!!!!!! hasSystemFeature: case >" + name + "< is not implemented yet");
 				return false;

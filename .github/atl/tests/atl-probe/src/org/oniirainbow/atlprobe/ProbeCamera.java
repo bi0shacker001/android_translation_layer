@@ -62,6 +62,20 @@ final class ProbeCamera {
 			}
 		});
 
+		a.check("camera_feature", new ProbeActivity.Check() {
+			public String run() throws Throwable {
+				PackageManager pm = a.getPackageManager();
+				boolean any = pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY);
+				int n = Camera.getNumberOfCameras();
+				if (any != (n > 0))
+					return "FAIL:FEATURE_CAMERA_ANY=" + any + " with " + n + " camera(s)";
+				if (pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH))
+					return "FAIL:reports a flash";
+				return "FEATURE_CAMERA_ANY=" + any + ", FEATURE_CAMERA=" + pm.hasSystemFeature(PackageManager.FEATURE_CAMERA) +
+				    ", FEATURE_CAMERA_FRONT=" + pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_FRONT);
+			}
+		});
+
 		a.check("camera1_denied", new ProbeActivity.Check() {
 			public String run() throws Throwable {
 				if (granted)

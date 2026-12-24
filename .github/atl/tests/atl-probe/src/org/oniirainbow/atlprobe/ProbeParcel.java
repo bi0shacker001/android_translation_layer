@@ -34,8 +34,10 @@ final class ProbeParcel {
 				p.writeToParcel(parcel, 0);
 				parcel.setDataPosition(0);
 				WorkSource back = WorkSource.CREATOR.createFromParcel(parcel);
-				String detail = "size=" + back.size() + " " + back;
-				return back.equals(ws) && back.size() == 1 ? detail : "FAIL:" + detail + " expected " + ws;
+				// size() is hidden in the SDK, like add(int, String).
+				int size = (Integer) WorkSource.class.getMethod("size").invoke(back);
+				String detail = "size=" + size + " " + back;
+				return back.equals(ws) && size == 1 ? detail : "FAIL:" + detail + " expected " + ws;
 			}
 		});
 
