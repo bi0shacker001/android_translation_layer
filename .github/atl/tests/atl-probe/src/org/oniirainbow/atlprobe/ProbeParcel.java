@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.oniirainbow.atlprobe;
 
+import android.app.PendingIntent;
+import android.content.Intent;
 import android.os.Binder;
 import android.os.IBinder;
 import android.os.Parcel;
@@ -78,6 +80,24 @@ final class ProbeParcel {
 				int tail = parcel.readInt();
 				boolean ok = one.equals(a1) && a2 == null && tail == 0x5eed;
 				String detail = a1 + " " + a2 + " tail=0x" + Integer.toHexString(tail);
+				return ok ? detail : "FAIL:" + detail;
+			}
+		});
+
+		a.check("parcel_pending_intent", new ProbeActivity.Check() {
+			public String run() throws Throwable {
+				PendingIntent pi = PendingIntent.getBroadcast(a, 7, new Intent("org.oniirainbow.atlprobe.PARCEL"),
+				                                              PendingIntent.FLAG_IMMUTABLE);
+				Parcel parcel = Parcel.obtain();
+				pi.writeToParcel(parcel, 0);
+				PendingIntent.writePendingIntentOrNullToParcel(null, parcel);
+				parcel.writeInt(0x5eed);
+				parcel.setDataPosition(0);
+				PendingIntent back = PendingIntent.CREATOR.createFromParcel(parcel);
+				PendingIntent none = PendingIntent.readPendingIntentOrNullFromParcel(parcel);
+				int tail = parcel.readInt();
+				boolean ok = pi.equals(back) && none == null && tail == 0x5eed;
+				String detail = back + " null=" + (none == null) + " tail=0x" + Integer.toHexString(tail);
 				return ok ? detail : "FAIL:" + detail;
 			}
 		});

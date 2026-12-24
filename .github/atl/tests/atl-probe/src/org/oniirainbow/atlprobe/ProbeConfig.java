@@ -5,7 +5,6 @@ import android.app.PictureInPictureParams;
 import android.content.Context;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
-import android.os.Build;
 import android.os.SystemClock;
 import android.util.Rational;
 import android.view.Display;
@@ -94,8 +93,7 @@ final class ProbeConfig {
 
 		a.check("window_pip", new ProbeActivity.Check() {
 			public String run() throws Throwable {
-				if (Build.VERSION.SDK_INT < 26)
-					return "SKIP:needs API 26";
+				// no SDK_INT gate: ATL reports the app's minSdk, but the API is always there
 				final boolean[] entered = new boolean[1];
 				a.runOnMain(new Runnable() {
 					public void run() {

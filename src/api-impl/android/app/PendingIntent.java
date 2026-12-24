@@ -4,7 +4,10 @@ import android.atl.ATLLoadedApp;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentSender;
+import android.os.Binder;
 import android.os.Bundle;
+import android.os.IBinder;
+import android.os.Parcel;
 import android.os.Parcelable;
 import android.view.GestureDetector;
 
@@ -91,4 +94,41 @@ public class PendingIntent implements Parcelable {
 	public static PendingIntent getForegroundService(Context context, int requestCode, Intent intent, int flags) {
 		return getService(context, requestCode, intent, flags);
 	}
+
+	/* Parcelled as a strong binder, as on Android. ATL binders stay in the process, so the binder
+	 * just carries the PendingIntent itself. Google's and microG's location APIs parcel
+	 * PendingIntents and look up CREATOR (tracker #1019 P20a). */
+	private static final class Token extends Binder {
+		final PendingIntent owner;
+
+		Token(PendingIntent owner) {
+			this.owner = owner;
+		}
+	}
+
+	@Override
+	public void writeToParcel(Parcel dest, int flags) {
+		dest.writeStrongBinder(new Token(this));
+	}
+
+	public static void writePendingIntentOrNullToParcel(PendingIntent sender, Parcel out) {
+		out.writeStrongBinder(sender == null ? null : new Token(sender));
+	}
+
+	public static PendingIntent readPendingIntentOrNullFromParcel(Parcel in) {
+		IBinder b = in.readStrongBinder();
+		return b instanceof Token ? ((Token)b).owner : null;
+	}
+
+	public static final Parcelable.Creator<PendingIntent> CREATOR = new Parcelable.Creator<PendingIntent>() {
+		@Override
+		public PendingIntent createFromParcel(Parcel in) {
+			return readPendingIntentOrNullFromParcel(in);
+		}
+
+		@Override
+		public PendingIntent[] newArray(int size) {
+			return new PendingIntent[size];
+		}
+	};
 }
