@@ -57,9 +57,13 @@ final class ProbeProfile {
 
 		a.check("profile_cross_profile_denied", new ProbeActivity.Check() {
 			public String run() throws Throwable {
-				if (android.os.Build.VERSION.SDK_INT < 28)
-					return "SKIP:CrossProfileApps needs API 28";
-				CrossProfileApps cpa = a.getSystemService(CrossProfileApps.class);
+				// ATL reports the API level each app asks for, not the level it implements, so test for the class itself.
+				CrossProfileApps cpa;
+				try {
+					cpa = a.getSystemService(CrossProfileApps.class);
+				} catch (NoClassDefFoundError e) {
+					return "SKIP:no CrossProfileApps class";
+				}
 				if (cpa == null)
 					return "FAIL:no CrossProfileApps service";
 				List<UserHandle> targets = cpa.getTargetUserProfiles();
