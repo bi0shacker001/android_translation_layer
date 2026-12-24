@@ -25,6 +25,7 @@
   "probe.camera2_capture_results": "skip",
   "probe.camera2_denied": "pass",
   "probe.camera2_unknown_id": "pass",
+  "probe.camera_feature": "pass",
   "probe.camera_list": "pass",
   "probe.check_signatures_peer": "pass",
   "probe.check_signatures_self": "pass",

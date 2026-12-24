@@ -3,6 +3,7 @@ package android.hardware.camera2;
 
 import android.graphics.Rect;
 import android.hardware.camera2.params.StreamConfigurationMap;
+import android.util.Range;
 import android.util.Rational;
 import android.util.Size;
 import android.util.SizeF;
@@ -102,6 +103,12 @@ public final class CameraCharacteristics extends CameraMetadata<CameraCharacteri
 	public static final Key<Float> SCALER_AVAILABLE_MAX_DIGITAL_ZOOM = new Key<Float>("android.scaler.availableMaxDigitalZoom", Float.class);
 	public static final Key<Integer> SCALER_CROPPING_TYPE = new Key<Integer>("android.scaler.croppingType", Integer.class);
 	public static final Key<int[]> CONTROL_AE_AVAILABLE_ANTIBANDING_MODES = new Key<int[]>("android.control.aeAvailableAntibandingModes", int[].class);
+	@SuppressWarnings("unchecked")
+	public static final Key<Range<Integer>[]> CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES = new Key<Range<Integer>[]>("android.control.aeAvailableTargetFpsRanges", (Class<Range<Integer>[]>)(Class<?>)Range[].class);
+	@SuppressWarnings("unchecked")
+	public static final Key<Range<Integer>> CONTROL_AE_COMPENSATION_RANGE = new Key<Range<Integer>>("android.control.aeCompensationRange", (Class<Range<Integer>>)(Class<?>)Range.class);
+	@SuppressWarnings("unchecked")
+	public static final Key<Range<Float>> CONTROL_ZOOM_RATIO_RANGE = new Key<Range<Float>>("android.control.zoomRatioRange", (Class<Range<Float>>)(Class<?>)Range.class);
 	public static final Key<int[]> CONTROL_AE_AVAILABLE_MODES = new Key<int[]>("android.control.aeAvailableModes", int[].class);
 	public static final Key<Rational> CONTROL_AE_COMPENSATION_STEP = new Key<Rational>("android.control.aeCompensationStep", Rational.class);
 	public static final Key<Boolean> CONTROL_AE_LOCK_AVAILABLE = new Key<Boolean>("android.control.aeLockAvailable", Boolean.class);

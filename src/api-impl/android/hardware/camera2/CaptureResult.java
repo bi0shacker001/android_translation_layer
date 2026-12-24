@@ -4,6 +4,7 @@ package android.hardware.camera2;
 import android.graphics.Rect;
 import android.hardware.camera2.params.MeteringRectangle;
 import android.location.Location;
+import android.util.Range;
 import android.util.Size;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -103,6 +104,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
 	public static final Key<Integer> CONTROL_AE_MODE = key("android.control.aeMode", Integer.class);
 	public static final Key<MeteringRectangle[]> CONTROL_AE_REGIONS = key("android.control.aeRegions", MeteringRectangle[].class);
 	public static final Key<Integer> CONTROL_AE_PRECAPTURE_TRIGGER = key("android.control.aePrecaptureTrigger", Integer.class);
+	@SuppressWarnings("unchecked")
+	public static final Key<Range<Integer>> CONTROL_AE_TARGET_FPS_RANGE = key("android.control.aeTargetFpsRange", (Class<Range<Integer>>)(Class<?>)Range.class);
 	public static final Key<Integer> CONTROL_AF_MODE = key("android.control.afMode", Integer.class);
 	public static final Key<MeteringRectangle[]> CONTROL_AF_REGIONS = key("android.control.afRegions", MeteringRectangle[].class);
 	public static final Key<Integer> CONTROL_AF_TRIGGER = key("android.control.afTrigger", Integer.class);
