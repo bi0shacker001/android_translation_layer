@@ -189,6 +189,10 @@ class Run:
                 'android.permission.RECORD_AUDIO': {'state': 'granted'},
                 'android.permission.CAMERA': {'state': 'denied', 'denials': 2},
             }}, f)
+        # Per-app device settings (tracker #1019 P12): checked by ProbeSettings.java.
+        with open(f'{reg}/{PROBE_PKG}.settings.json', 'w') as f:
+            json.dump({'version': 1, 'device': {'type': 'tv', 'model': 'ATL Probe TV', 'manufacturer': 'Onii Rainbow'},
+                       'su': True}, f)
 
     def t2_probe(self):
         apk = f'{self.data}/_installed_apks_/{PROBE_PKG}.apk'
