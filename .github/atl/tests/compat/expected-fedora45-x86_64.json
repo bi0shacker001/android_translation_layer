@@ -30,6 +30,7 @@
   "probe.check_signatures_peer": "pass",
   "probe.check_signatures_self": "pass",
   "probe.check_signatures_v2": "pass",
+  "probe.config_rotation": "pass",
   "probe.display_metrics": "pass",
   "probe.files_persist": "pass",
   "probe.gamepad_api": "pass",
