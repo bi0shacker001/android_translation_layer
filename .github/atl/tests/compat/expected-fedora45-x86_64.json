@@ -46,6 +46,7 @@
   "probe.notification_listener_class": "pass",
   "probe.notification_post": "pass",
   "probe.package_self": "pass",
+  "probe.parcel_pending_intent": "pass",
   "probe.parcel_typed_array_foreign": "pass",
   "probe.parcel_typed_object": "pass",
   "probe.parcel_worksource": "pass",
