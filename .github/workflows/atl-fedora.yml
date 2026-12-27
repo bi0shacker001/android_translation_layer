@@ -1,16 +1,34 @@
 name: ATL native Fedora 45 build
 on:
-  push:
-    branches: [develop, unstable, "ci/**"]
   workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Branch, tag or full commit SHA to qualify (empty uses dispatch commit)
+        required: false
+        type: string
 permissions:
   contents: read
 concurrency:
-  group: atl-fedora-${{ github.ref }}
-  # Several agents push to develop (tracker #1019): queue there so the newest commit is always tested to the end.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
+  group: atl-fedora-${{ inputs.source_ref || github.sha }}
+  cancel-in-progress: false
 jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    outputs:
+      revision: ${{ steps.source.outputs.revision }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.source_ref || github.sha }}
+          persist-credentials: false
+      - name: Resolve immutable source revision
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "revision=$(git rev-parse --verify HEAD^{commit})" >> "$GITHUB_OUTPUT"
   fedora45:
+    needs: resolve
     runs-on: ubuntu-24.04
     container: fedora:45
     timeout-minutes: 55
@@ -19,6 +37,7 @@ jobs:
         run: dnf -y install git
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ needs.resolve.outputs.revision }}
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -35,11 +54,13 @@ jobs:
   # Test apps for the headless check: the atl-probe app built from source on the
   # stock runner's Android SDK (a JVM in CI only), and the pinned upstream test APKs.
   fixtures:
+    needs: resolve
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ needs.resolve.outputs.revision }}
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -55,7 +76,7 @@ jobs:
 
   # Tracker #1007 section 3: install what fedora45 built and run apps headless.
   compat-fedora45:
-    needs: [fedora45, fixtures]
+    needs: [resolve, fedora45, fixtures]
     runs-on: ubuntu-24.04
     container: fedora:45
     timeout-minutes: 30
@@ -64,6 +85,7 @@ jobs:
         run: dnf -y install git
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ needs.resolve.outputs.revision }}
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -85,6 +107,7 @@ jobs:
   # Tracker #1007 G6: onii-atl for postmarketOS (Lilac), Alpine 3.23. Alpine runs
   # through docker on the host runner (the runner's actions cannot run inside musl on arm64).
   alpine:
+    needs: resolve
     strategy:
       fail-fast: false
       matrix:
@@ -98,6 +121,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ needs.resolve.outputs.revision }}
           persist-credentials: false
       - name: Build dependencies and onii-atl in alpine:3.23
         run: docker run --rm -v "$PWD:/w" -w /w alpine:3.23 sh -c 'apk add --no-cache bash git && bash .github/atl/apk/build-alpine.sh'
@@ -108,7 +132,7 @@ jobs:
           if-no-files-found: error
 
   compat-alpine:
-    needs: [alpine, fixtures]
+    needs: [resolve, alpine, fixtures]
     strategy:
       fail-fast: false
       matrix:
@@ -122,6 +146,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ needs.resolve.outputs.revision }}
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:

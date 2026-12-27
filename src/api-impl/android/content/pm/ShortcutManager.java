@@ -16,6 +16,11 @@ public class ShortcutManager {
 		return Collections.emptyList();
 	}
 
+	public int getMaxShortcutCountPerActivity() {
+		// ATL does not publish Android launcher shortcuts.
+		return 0;
+	}
+
 	public void removeLongLivedShortcuts(List<String> shortcutIds) {
 	}
 

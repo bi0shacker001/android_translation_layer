@@ -19,6 +19,7 @@ public class NotificationChannel {
 	private AudioAttributes audioAttributes;
 	private int lockscreenVisibility;
 	private boolean bypassDnd;
+	private boolean allowBubbles;
 
 	public NotificationChannel(String id, CharSequence name, int importance) {
 		this.id = id;
@@ -52,4 +53,7 @@ public class NotificationChannel {
 	public AudioAttributes getAudioAttributes() { return audioAttributes; }
 	public void setBypassDnd(boolean bypassDnd) { this.bypassDnd = bypassDnd; }
 	public boolean canBypassDnd() { return bypassDnd; }
+	// Application preference only; this does not create a desktop bubble.
+	public void setAllowBubbles(boolean allowBubbles) { this.allowBubbles = allowBubbles; }
+	public boolean canBubble() { return allowBubbles; }
 }

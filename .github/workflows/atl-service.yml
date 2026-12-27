@@ -3,20 +3,35 @@ name: ATL runtime service
 # headless D-Bus test on Fedora 45 and Alpine edge. Quick, and separate from the full package builds
 # (atl-fedora.yml, atl-alpine-edge.yml), which also build and test the service.
 on:
-  push:
-    branches: [develop, unstable, "ci/**", "wip/p2-**"]
-    paths:
-      - "onii/service/**"
-      - "dbus/com.oniimediaworks.rainbow.Android1.xml"
-      - ".github/workflows/atl-service.yml"
   workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Branch, tag or full commit SHA to qualify (empty uses dispatch commit)
+        required: false
+        type: string
 permissions:
   contents: read
 concurrency:
-  group: atl-service-${{ github.ref }}
-  cancel-in-progress: true
+  group: atl-service-${{ inputs.source_ref || github.sha }}
+  cancel-in-progress: false
 jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    outputs:
+      revision: ${{ steps.source.outputs.revision }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.source_ref || github.sha }}
+          persist-credentials: false
+      - name: Resolve immutable source revision
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "revision=$(git rev-parse --verify HEAD^{commit})" >> "$GITHUB_OUTPUT"
   fedora45:
+    needs: resolve
     runs-on: ubuntu-24.04
     container: fedora:45
     timeout-minutes: 30
@@ -25,6 +40,7 @@ jobs:
         run: dnf -y install --setopt=install_weak_deps=False git gcc cargo rust clippy rustfmt dbus-daemon
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ needs.resolve.outputs.revision }}
           persist-credentials: false
       - name: Format
         run: cargo fmt --manifest-path onii/service/Cargo.toml --check
@@ -34,6 +50,7 @@ jobs:
         run: cargo test --locked --features testing --manifest-path onii/service/Cargo.toml -- --nocapture
 
   alpine-edge:
+    needs: resolve
     runs-on: ubuntu-24.04
     container: alpine:edge
     timeout-minutes: 30
@@ -42,6 +59,7 @@ jobs:
         run: apk add --no-cache git build-base cargo dbus
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ needs.resolve.outputs.revision }}
           persist-credentials: false
       - name: Unit tests and headless D-Bus test
         run: cargo test --locked --features testing --manifest-path onii/service/Cargo.toml -- --nocapture

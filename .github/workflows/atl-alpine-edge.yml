@@ -3,22 +3,41 @@ name: ATL Alpine edge build
 # resolves library versions and a 3.23 build can be unsatisfiable there. This is a separate workflow so an edge
 # failure (edge moves daily) never blocks the Fedora and Alpine 3.23 results that Lavender's gate reads.
 on:
-  push:
-    branches: [develop, unstable, "ci/**"]
   workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Branch, tag or full commit SHA to qualify (empty uses dispatch commit)
+        required: false
+        type: string
 permissions:
   contents: read
 concurrency:
-  group: atl-alpine-edge-${{ github.ref }}
-  # Several agents push to develop (tracker #1019): queue there so the newest commit is always tested to the end.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
+  group: atl-alpine-edge-${{ inputs.source_ref || github.sha }}
+  cancel-in-progress: false
 jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    outputs:
+      revision: ${{ steps.source.outputs.revision }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.source_ref || github.sha }}
+          persist-credentials: false
+      - name: Resolve immutable source revision
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "revision=$(git rev-parse --verify HEAD^{commit})" >> "$GITHUB_OUTPUT"
   fixtures:
+    needs: resolve
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ needs.resolve.outputs.revision }}
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -33,6 +52,7 @@ jobs:
           if-no-files-found: error
 
   alpine-edge:
+    needs: resolve
     strategy:
       fail-fast: false
       matrix:
@@ -46,6 +66,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ needs.resolve.outputs.revision }}
           persist-credentials: false
       - name: Build dependencies and onii-atl in alpine:edge
         run: docker run --rm -v "$PWD:/w" -w /w alpine:edge sh -c 'apk add --no-cache bash git && bash .github/atl/apk/build-alpine.sh'
@@ -56,7 +77,7 @@ jobs:
           if-no-files-found: error
 
   compat-alpine-edge:
-    needs: [alpine-edge, fixtures]
+    needs: [resolve, alpine-edge, fixtures]
     strategy:
       fail-fast: false
       matrix:
@@ -70,6 +91,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ needs.resolve.outputs.revision }}
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:

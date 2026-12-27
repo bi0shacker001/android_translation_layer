@@ -72,6 +72,12 @@ pkg-config --exists art-standalone
 meson setup "$work/atl-build" "$root" --prefix="$prefix" --libdir=lib -Ddownload_tool_deps=false
 meson compile -C "$work/atl-build" -j3
 meson test -C "$work/atl-build" --print-errorlogs
+# The review history contains source-level regressions; qualify against the actual native build's hax.jar.
+cc -Wall -Wextra -Werror tests/ime-surrounding/surrounding-text.c \
+  -o "$work/ime-surrounding-text" $(pkg-config --cflags --libs glib-2.0)
+"$work/ime-surrounding-text"
+"$JAVA_HOME/bin/java" --class-path "$work/atl-build/src/api-impl/hax.jar" ci/fedora/NotificationChannelBubblesTest.java
+"$JAVA_HOME/bin/java" --class-path "$work/atl-build/src/api-impl/hax.jar" ci/fedora/ShortcutCapacityTest.java
 meson install -C "$work/atl-build" --no-rebuild
 test -x "$prefix/bin/android-translation-layer"
 readelf -h "$prefix/bin/android-translation-layer"
