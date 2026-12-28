@@ -85,7 +85,7 @@ Kirigami.ScrollablePage {
                     text: page.app ? qsTr("Version %1").arg(page.app.versionName || page.app.versionCode) : ""
                 }
                 QQC2.Label {
-                    visible: page.app !== null && !page.app.runsHere
+                    visible: page.app !== null && page.app.runsHereKnown && !page.app.runsHere
                     text: qsTr("Cannot run on this device")
                     color: Kirigami.Theme.negativeTextColor
                 }

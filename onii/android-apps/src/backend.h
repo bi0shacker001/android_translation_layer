@@ -13,10 +13,9 @@
 #include <functional>
 
 /*
- * Everything the Android apps window knows about installed apps. It runs ATL's command
- * line for anything that reads an APK (--list, --inspect, --install, --uninstall) and
- * edits the files ATL reads for per-app settings. All of those are specified in ATL's
- * doc/PackageState.md; this class follows that file.
+ * Lists installed apps by profile through Android1. The existing personal-profile
+ * actions use ATL's command line and per-app settings files; they never act on another
+ * profile's inventory. See doc/RuntimeService.md and doc/PackageState.md.
  */
 class Backend : public QObject
 {
@@ -24,6 +23,9 @@ class Backend : public QObject
 	Q_PROPERTY(QVariantList apps READ apps NOTIFY appsChanged)
 	Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
 	Q_PROPERTY(QString listError READ listError NOTIFY appsChanged)
+	Q_PROPERTY(QVariantList profiles READ profiles NOTIFY profilesChanged)
+	Q_PROPERTY(QString selectedProfile READ selectedProfile NOTIFY profilesChanged)
+	Q_PROPERTY(bool personalActions READ personalActions NOTIFY appsChanged)
 
 public:
 	explicit Backend(QObject *parent = nullptr);
@@ -31,6 +33,9 @@ public:
 	QVariantList apps() const { return m_apps; }
 	bool loading() const { return m_loading; }
 	QString listError() const { return m_listError; }
+	QVariantList profiles() const { return m_profiles; }
+	QString selectedProfile() const { return m_selectedProfile; }
+	bool personalActions() const { return m_personalActions; }
 
 	// Paths, from the same environment variables ATL reads.
 	QString dataBase() const;
@@ -42,10 +47,11 @@ public:
 	static QString atlProgram();
 
 	// Parsing, public for tests.
-	static QVariantList parseList(const QByteArray &json, QString *error);
+	static QVariantList parseList(const QByteArray &json, QString *error, bool strict = false);
 	static bool validPackage(const QString &package);
 
 	Q_INVOKABLE void refresh();
+	Q_INVOKABLE void selectProfile(const QString &profile);
 	Q_INVOKABLE void inspect(const QString &path);
 	Q_INVOKABLE void install(const QString &path);
 	Q_INVOKABLE void uninstall(const QString &package, bool deleteData);
@@ -70,19 +76,29 @@ public:
 
 signals:
 	void appsChanged();
+	void profilesChanged();
 	void loadingChanged();
 	void inspected(const QString &path, const QVariantMap &info);
 	void inspectFailed(const QString &path, const QString &message);
 	void installFinished(const QString &path, bool ok, const QString &message);
 	void uninstallFinished(const QString &package, bool ok, const QString &message);
 
+private slots:
+	void profilesUpdated();
+	void packagesUpdated(const QString &profile);
+
 private:
 	void run(const QStringList &args, std::function<void(int, const QByteArray &, const QByteArray &)> done);
+	void finishInventory(quint64 generation, QVariantList apps, const QString &error, bool personal);
 	static qint64 treeSize(const QString &path);
 	static bool emptyTree(const QString &path, const QStringList &keep);
 	bool registryUsable() const;
 
 	QVariantList m_apps;
+	QVariantList m_profiles;
+	QString m_selectedProfile = QStringLiteral("personal");
+	quint64 m_generation = 0;
+	bool m_personalActions = false;
 	bool m_loading = false;
 	QString m_listError;
 	QHash<QString, QString> m_verdicts; // path -> verdict of its last --inspect

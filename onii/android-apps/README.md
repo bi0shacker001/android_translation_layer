@@ -4,15 +4,26 @@ The window that installs and manages the Android apps ATL runs, on Lavender (Fed
 Lilac (postmarketOS / Plasma Mobile). Design: mytop-project/tracker#1011, section 6 and
 the first-build plan in its comments.
 
-- Qt 6 and Kirigami (QML) with a small C++ backend (`src/backend.*`). No JVM in this
-  process: everything that reads an APK goes through ATL's command line (`--list`,
-  `--inspect`, `--install --no-portal`, `--uninstall`).
+- Qt 6 and Kirigami (QML) with a small C++ backend (`src/backend.*`). The installed
+  inventory uses Android1's `ListProfiles` and `ListPackages(profile)` on the session
+  bus. A locked profile is not queried, and a failed request is shown as unavailable
+  rather than falling back to another profile. App names and versions come from the
+  selected profile's inventory; unknown compatibility is not shown as unsupported.
+- Other profiles are read-only in this window. Existing personal-profile actions
+  retain the ATL command line (`--inspect`, `--install --no-portal`, `--uninstall`)
+  and local settings only after Android1 confirms the active personal inventory.
+  These actions cannot operate on another profile's selected row.
 - Per-app settings edit the files ATL reads, as specified in `doc/PackageState.md`:
   permission answers in `_registry_/<package>.grants.json` and the WebView list in
   `~/.config/atl/webview-allowlist`.
 - `rainbow-android-apps` opens the list; `rainbow-android-apps FILE.apk` opens the install
   confirm; `--app PACKAGE` opens an app's page; `--uninstall PACKAGE` asks to remove it.
-- `ATL_PROGRAM` overrides the ATL command (tests use a fake one).
+- `ATL_PROGRAM` overrides the ATL command (tests use a fake one). Tests use a fresh
+  private D-Bus session, with a synthetic Android1 service and no service activation.
+  The package smoke test checks the real service has the synthetic personal inventory
+  before checking the window. A concurrent profile lock is also handled on the client by
+  invalidating the outstanding result when Android1 emits ProfilesChanged. Android1 v1
+  itself does not serialize ListPackages with profile lock transitions.
 
 Built and packaged into `onii-atl` by `.github/atl/fedora-build.sh` and
 `.github/atl/apk/onii-atl/APKBUILD`; tested headless by `tests/compat/atl_compat.py` (T4).

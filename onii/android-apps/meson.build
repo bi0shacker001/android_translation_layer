@@ -4,7 +4,7 @@
 project('rainbow-android-apps', 'cpp', version: '0.1', default_options: ['cpp_std=c++17', 'warning_level=2'])
 
 qt6 = import('qt6')
-qt_dep = dependency('qt6', modules: ['Core', 'Gui', 'Widgets', 'Qml', 'Quick'])
+qt_dep = dependency('qt6', modules: ['Core', 'DBus', 'Gui', 'Widgets', 'Qml', 'Quick'])
 
 moc = qt6.compile_moc(headers: 'src/backend.h', dependencies: qt_dep)
 res = qt6.compile_resources(sources: 'resources.qrc')
@@ -21,4 +21,7 @@ test_moc = qt6.compile_moc(sources: 'tests/backend_test.cpp', dependencies: depe
 backend_test = executable('backend_test', 'tests/backend_test.cpp', test_moc,
   include_directories: 'src', link_with: backend,
   dependencies: [qt_dep, dependency('qt6', modules: ['Test'])])
-test('backend', backend_test, env: ['QT_QPA_PLATFORM=offscreen'])
+# The fixture owns a fresh session bus, never a user's real Android1 service.
+dbus_run_session = find_program('dbus-run-session')
+private_bus = meson.current_source_dir() / 'tests/private-session.conf'
+test('backend', dbus_run_session, args: ['--config-file=' + private_bus, '--', backend_test], env: ['QT_QPA_PLATFORM=offscreen'])

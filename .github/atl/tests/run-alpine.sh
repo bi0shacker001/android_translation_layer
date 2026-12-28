@@ -22,6 +22,9 @@ install -m 0755 "$(command -v sway)" /usr/local/bin/sway
 mkdir -p "$out"
 apk info -v onii-atl > "$out/package.txt"
 cd /tmp
-dbus-run-session -- python3 -I "$here/compat/atl_compat.py" \
+# Bus-activated Android1 must see the same synthetic package root as the headless app manager.
+# This command runs only in the disposable CI container above.
+HOME=/tmp/home XDG_DATA_HOME=/tmp/home/.local/share ANDROID_APP_DATA_DIR=/tmp/atl-data/ \
+  dbus-run-session -- python3 -I "$here/compat/atl_compat.py" \
   --fixtures "$fixtures" --out "$out" --target "alpine$release-$arch" \
   --expected "$here/compat/expected-alpine$release-$arch.json"

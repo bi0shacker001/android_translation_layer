@@ -452,6 +452,20 @@ class Run:
             self.row('t4.manager_installed', 'fail', 'rainbow-android-apps not in PATH')
             return
         self.row('t4.manager_installed', 'pass', manager)
+        # A drawn error/list screen does not qualify the install/app deep links. The
+        # real Android1 service must have the same synthetic personal inventory.
+        ctl = shutil.which('rainbow-android-ctl')
+        try:
+            if not ctl:
+                raise RuntimeError("rainbow-android-ctl is not installed")
+            result = subprocess.run([ctl, 'packages', 'personal'], env=self.env,
+                                    capture_output=True, text=True, timeout=120)
+            records = json.loads(result.stdout) if result.returncode == 0 else []
+            if not any(row.get('packageName') == PROBE_PKG for row in records):
+                raise RuntimeError("Android1 did not report the installed probe in Personal")
+        except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+            self.row('t4.manager_list', 'fail', str(error))
+            return
         env = dict(self.env, QT_QPA_PLATFORM='wayland', QT_QUICK_BACKEND='software', QT_LOGGING_RULES='qt.qpa.*=false')
         screens = (('list', []), ('install', [f'{self.fixtures_dir}/atl-probe.apk']), ('app', ['--app', PROBE_PKG]))
         for name, args in screens:
@@ -463,7 +477,7 @@ class Run:
                 while time.time() < deadline and p.poll() is None and not wins:
                     wins = [w for w in self.windows() if w.get('pid') == p.pid]
                     time.sleep(0.5)
-                time.sleep(12)  # the list and --inspect each start ATL once
+                time.sleep(12)  # Android1 inventory and the personal --inspect may each read the APKs
                 alive = p.poll() is None
                 screen, problem = self.screenshot(f'manager-{name}') if alive else (None, 'process exited')
                 if alive:

@@ -11,7 +11,7 @@ work="$RUNNER_TEMP/atl-native"
 mkdir -p "$work/sources" "$work/build-jars" "$work/tools" out
 root="$PWD"
 dnf -y install --setopt=install_weak_deps=False \
-  gcc gcc-c++ make meson ninja-build autoconf automake libtool \
+  gcc gcc-c++ make meson ninja-build autoconf automake libtool dbus-daemon \
   git curl tar unzip zip python3 findutils pkgconf-pkg-config \
   'pkgconfig(alsa)' 'pkgconfig(egl)' 'pkgconfig(gl)' 'pkgconfig(fontconfig)' \
   'pkgconfig(glib-2.0)' 'pkgconfig(gtk4)' 'pkgconfig(gudev-1.0)' 'pkgconfig(libportal)' \
@@ -91,8 +91,8 @@ meson install -C "$work/apps-build" --no-rebuild
 test -x "$prefix/bin/rainbow-android-apps"
 test -s "$prefix/share/applications/com.oniimediaworks.rainbow.AndroidApps.desktop"
 # The ATL runtime service (tracker #1019 P2), into the same prefix; the spec puts its D-Bus
-# activation file and user unit where the session finds them. dbus-daemon is for its D-Bus test.
-dnf -y install --setopt=install_weak_deps=False cargo rust dbus-daemon
+# activation file and user unit where the session finds them. dbus-daemon is already installed for the apps test.
+dnf -y install --setopt=install_weak_deps=False cargo rust
 meson setup "$work/service-build" "$root/onii/service" --prefix="$prefix" --libdir=lib
 meson compile -C "$work/service-build"
 meson test -C "$work/service-build" --print-errorlogs
