@@ -1,8 +1,9 @@
 <!DOCTYPE RCC>
 <RCC version="1.0">
-  <qresource prefix="/">
+  <qresource prefix="/org/oniimediaworks/rainbow/androidapps">
     <file>qml/Main.qml</file>
     <file>qml/AppListPage.qml</file>
+    <file>qml/AppsNavigation.qml</file>
     <file>qml/InstallPage.qml</file>
     <file>qml/AppPage.qml</file>
   </qresource>

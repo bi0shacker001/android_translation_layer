@@ -9,10 +9,13 @@ import org.kde.kirigami as Kirigami
 Kirigami.ScrollablePage {
     id: page
 
+    required property var backend
+    required property var navigation
+
     title: qsTr("Android apps")
 
     property string query: ""
-    readonly property var shown: Atl.apps.filter(app => query === ""
+    readonly property var shown: page.backend.apps.filter(app => query === ""
         || app.label.toLowerCase().indexOf(query.toLowerCase()) >= 0
         || app.packageName.toLowerCase().indexOf(query.toLowerCase()) >= 0)
 
@@ -31,14 +34,15 @@ Kirigami.ScrollablePage {
             id: addFromFile
             icon.name: "list-add"
             text: qsTr("Add from file…")
-            enabled: Atl.personalActions
+            enabled: page.backend.personalActions
             onTriggered: fileDialog.open()
         },
         Kirigami.Action {
+            id: refreshAction
             icon.name: "view-refresh"
             text: qsTr("Refresh")
             displayHint: Kirigami.DisplayHint.AlwaysHide
-            onTriggered: Atl.refresh()
+            onTriggered: page.backend.refresh()
         }
     ]
 
@@ -47,22 +51,23 @@ Kirigami.ScrollablePage {
         contentItem: ColumnLayout {
             RowLayout {
                 Layout.fillWidth: true
-                visible: Atl.profiles.length > 0
+                visible: page.backend.profiles.length > 0
                 QQC2.Label { text: qsTr("Profile") }
                 QQC2.ComboBox {
                     id: profilePicker
+                    objectName: "androidProfilePicker"
                     Accessible.name: qsTr("Android profile")
                     Layout.fillWidth: true
-                    model: Atl.profiles
+                    model: page.backend.profiles
                     textRole: "name"
                     valueRole: "id"
-                    currentIndex: indexOfValue(Atl.selectedProfile)
-                    onActivated: applicationWindow().selectProfile(currentValue)
+                    currentIndex: indexOfValue(page.backend.selectedProfile)
+                    onActivated: page.navigation.selectProfile(currentValue)
                 }
             }
             QQC2.Label {
                 Layout.fillWidth: true
-                visible: Atl.profiles.length > 0 && Atl.selectedProfile !== "personal" && !Atl.listError
+                visible: page.backend.profiles.length > 0 && page.backend.selectedProfile !== "personal" && !page.backend.listError
                 text: qsTr("View apps in this profile. App management is available in Personal.")
                 wrapMode: Text.Wrap
                 font: Kirigami.Theme.smallFont
@@ -70,7 +75,7 @@ Kirigami.ScrollablePage {
             Kirigami.SearchField {
                 id: search
                 Layout.fillWidth: true
-                visible: Atl.apps.length > 0
+                visible: page.backend.apps.length > 0
                 onTextChanged: page.query = text
             }
         }
@@ -78,13 +83,15 @@ Kirigami.ScrollablePage {
 
     ListView {
         id: list
+        objectName: "androidAppList"
         model: page.shown
         delegate: QQC2.ItemDelegate {
             id: row
+            objectName: "androidAppRow"
             required property var modelData
             width: ListView.view.width
-            enabled: Atl.personalActions
-            onClicked: applicationWindow().openApp(modelData.packageName, false)
+            enabled: page.backend.personalActions
+            onClicked: page.navigation.openApp(modelData.packageName, false)
 
             contentItem: RowLayout {
                 spacing: Kirigami.Units.largeSpacing
@@ -124,17 +131,17 @@ Kirigami.ScrollablePage {
         Kirigami.PlaceholderMessage {
             anchors.centerIn: parent
             width: parent.width - Kirigami.Units.gridUnit * 4
-            visible: list.count === 0 && !Atl.loading
-            icon.name: Atl.listError ? "dialog-error" : "application-vnd.android.package-archive"
-            text: Atl.listError ? qsTr("Could not list your Android apps")
+            visible: list.count === 0 && !page.backend.loading
+            icon.name: page.backend.listError ? "dialog-error" : "application-vnd.android.package-archive"
+            text: page.backend.listError ? qsTr("Could not list your Android apps")
                 : page.query ? qsTr("No apps match") : qsTr("No Android apps yet")
-            explanation: Atl.listError ? Atl.listError : page.query || !Atl.personalActions ? "" : qsTr("Add one from a file.")
-            helpfulAction: Atl.listError || page.query || !Atl.personalActions ? null : addFromFile
+            explanation: page.backend.listError ? page.backend.listError : page.query || !page.backend.personalActions ? "" : qsTr("Add one from a file.")
+            helpfulAction: page.backend.listError ? refreshAction : page.query || !page.backend.personalActions ? null : addFromFile
         }
 
         QQC2.BusyIndicator {
             anchors.centerIn: parent
-            visible: Atl.loading && list.count === 0
+            visible: page.backend.loading && list.count === 0
             running: visible
         }
     }
@@ -143,6 +150,6 @@ Kirigami.ScrollablePage {
         id: fileDialog
         title: qsTr("Choose an Android app")
         nameFilters: [qsTr("Android apps (*.apk)")]
-        onAccepted: applicationWindow().openFile(Atl.urlToPath(selectedFile))
+        onAccepted: page.navigation.openFile(page.backend.urlToPath(selectedFile))
     }
 }

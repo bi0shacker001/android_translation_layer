@@ -43,7 +43,7 @@ int main(int argc, char *argv[])
 	engine.rootContext()->setContextProperty(QStringLiteral("startApp"), parser.value(appOption));
 	engine.rootContext()->setContextProperty(QStringLiteral("startUninstall"), parser.value(uninstallOption));
 	QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
-	engine.load(QUrl(QStringLiteral("qrc:/qml/Main.qml")));
+	engine.load(QUrl(QStringLiteral("qrc:/org/oniimediaworks/rainbow/androidapps/qml/Main.qml")));
 	backend.refresh();
 	return app.exec();
 }

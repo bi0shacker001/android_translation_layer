@@ -7,6 +7,10 @@ import org.kde.kirigami as Kirigami
 
 Kirigami.ScrollablePage {
     id: page
+    objectName: "androidInstallConfirm"
+
+    required property var backend
+    required property var navigation
 
     property string path
     property var info: null
@@ -40,10 +44,10 @@ Kirigami.ScrollablePage {
         return ""
     }
 
-    Component.onCompleted: Atl.inspect(path)
+    Component.onCompleted: page.backend.inspect(path)
 
     Connections {
-        target: Atl
+        target: page.backend
         function onInspected(p, i) { if (p === page.path) page.info = i }
         function onInspectFailed(p, message) { if (p === page.path) page.failure = message }
         function onInstallFinished(p, ok, message) {
@@ -80,7 +84,8 @@ Kirigami.ScrollablePage {
             actions: [
                 Kirigami.Action {
                     text: qsTr("Open")
-                    onTriggered: Atl.launch(page.info.packageName)
+                    enabled: page.backend.personalActions
+                    onTriggered: page.backend.launch(page.info.packageName)
                 }
             ]
         }
@@ -176,7 +181,7 @@ Kirigami.ScrollablePage {
             }
             QQC2.Label {
                 Kirigami.FormData.label: qsTr("Size:")
-                text: page.info ? Atl.formatSize(page.info.size) : ""
+                text: page.info ? page.backend.formatSize(page.info.size) : ""
             }
         }
 
@@ -208,18 +213,19 @@ Kirigami.ScrollablePage {
             Layout.alignment: Qt.AlignRight
             visible: !page.installed
             QQC2.Button {
+                objectName: "androidInstallCancel"
                 text: qsTr("Cancel")
-                onClicked: applicationWindow().pageStack.pop()
+                onClicked: page.navigation.closePage()
             }
             QQC2.Button {
                 highlighted: true
-                enabled: page.allowed && !page.installing
+                enabled: page.backend.personalActions && page.allowed && !page.installing
                 text: !page.info ? qsTr("Install") : page.info.verdict === "update" ? qsTr("Update") : page.info.verdict === "reinstall" ? qsTr("Reinstall") : qsTr("Install")
                 icon.name: "install"
                 onClicked: {
                     page.installing = true
                     page.failure = ""
-                    Atl.install(page.path)
+                    page.backend.install(page.path)
                 }
             }
         }
@@ -232,7 +238,7 @@ Kirigami.ScrollablePage {
             Layout.alignment: Qt.AlignRight
             visible: page.installed
             text: qsTr("Done")
-            onClicked: applicationWindow().pageStack.pop()
+            onClicked: page.navigation.closePage()
         }
     }
 }

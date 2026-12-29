@@ -7,7 +7,7 @@ License: GPL-3.0-only AND LicenseRef-ATL-Bundled-Components
 URL: https://github.com/bi0shacker001/android_translation_layer
 Source0: runtime.tar.gz
 # The Android apps window loads these QML modules at run time.
-Requires: kf6-kirigami qt6-qtdeclarative qt6-qtwayland
+Requires: kf6-kirigami kf6-kcmutils qt6-qtdeclarative qt6-qtwayland
 %global debug_package %{nil}
 
 %description
@@ -37,6 +37,9 @@ chmod 0755 '%{buildroot}%{_bindir}/android-translation-layer'
 ln -s ../%{_lib}/onii-atl/bin/rainbow-android-apps '%{buildroot}%{_bindir}/rainbow-android-apps'
 mkdir -p '%{buildroot}%{_datadir}/applications'
 mv '%{buildroot}%{_libdir}/onii-atl/share/applications/com.oniimediaworks.rainbow.AndroidApps.desktop' '%{buildroot}%{_datadir}/applications/'
+# Lavender's private Settings plugin path is already searched by lavender-settings only.
+mkdir -p '%{buildroot}%{_libdir}/lavender-settings/plugins/plasma/kcms/systemsettings'
+mv '%{buildroot}%{_libdir}/onii-atl/lib/lavender-settings/plugins/plasma/kcms/systemsettings/kcm_rainbow_android_apps.so' '%{buildroot}%{_libdir}/lavender-settings/plugins/plasma/kcms/systemsettings/'
 # The ATL runtime service (tracker #1019 P2): command-line client, D-Bus activation, user unit.
 ln -s ../%{_lib}/onii-atl/bin/rainbow-android-ctl '%{buildroot}%{_bindir}/rainbow-android-ctl'
 mkdir -p '%{buildroot}%{_datadir}/dbus-1/services' '%{buildroot}%{_prefix}/lib/systemd/user'
@@ -49,6 +52,7 @@ mv '%{buildroot}%{_libdir}/onii-atl/lib/systemd/user/rainbow-android-service.ser
 %{_bindir}/rainbow-android-apps
 %{_datadir}/applications/com.oniimediaworks.rainbow.AndroidApps.desktop
 %{_libdir}/onii-atl
+%{_libdir}/lavender-settings/plugins/plasma/kcms/systemsettings/kcm_rainbow_android_apps.so
 %{_bindir}/rainbow-android-ctl
 %{_datadir}/dbus-1/services/com.oniimediaworks.rainbow.Android1.service
 %{_prefix}/lib/systemd/user/rainbow-android-service.service

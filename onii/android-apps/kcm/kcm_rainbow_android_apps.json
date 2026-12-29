@@ -1,0 +1,11 @@
+{
+    "KPlugin": {
+        "Name": "Android apps",
+        "Description": "Install Android apps and manage their permissions and storage",
+        "Icon": "application-vnd.android.package-archive",
+        "FormFactors": ["desktop", "tablet", "handset"]
+    },
+    "X-KDE-Keywords": "android,apk,apps,permissions,storage,atl",
+    "X-KDE-System-Settings-Parent-Category": "applications",
+    "X-KDE-Weight": 35
+}

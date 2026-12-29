@@ -22,7 +22,8 @@ dnf -y install --setopt=install_weak_deps=False \
   'pkgconfig(manette-0.2)' 'pkgconfig(libpipewire-0.3)' 'pkgconfig(libsecret-1)' 'pkgconfig(speech-dispatcher)' 'pkgconfig(libselinux)' 'pkgconfig(openssl)' \
   'pkgconfig(expat)' 'pkgconfig(icu-uc)' 'pkgconfig(liblzma)' 'pkgconfig(zlib)' \
   ffmpeg-free-devel valgrind-devel \
-  qt6-qtbase-devel qt6-qtdeclarative-devel
+  qt6-qtbase-devel qt6-qtdeclarative-devel cmake extra-cmake-modules \
+  "cmake(KF6KCMUtils)" "cmake(KF6CoreAddons)" "cmake(KF6I18n)" kf6-kirigami
 
 test -x "$JAVA_HOME/bin/javac"
 "$JAVA_HOME/bin/javac" -version
@@ -90,6 +91,14 @@ meson test -C "$work/apps-build" --print-errorlogs
 meson install -C "$work/apps-build" --no-rebuild
 test -x "$prefix/bin/rainbow-android-apps"
 test -s "$prefix/share/applications/com.oniimediaworks.rainbow.AndroidApps.desktop"
+# The same views and backend, embedded as Lavender's private native Settings KCM.
+cmake -S "$root/onii/android-apps/kcm" -B "$work/apps-kcm-build" -G Ninja \
+  -DCMAKE_INSTALL_PREFIX="$prefix" -DKDE_INSTALL_LIBDIR=lib -DBUILD_TESTING=ON \
+  -DATL_KCM_TEST_ROOT="$prefix/lib/lavender-settings/plugins"
+cmake --build "$work/apps-kcm-build" -j3
+cmake --install "$work/apps-kcm-build"
+ctest --test-dir "$work/apps-kcm-build" --output-on-failure
+test -s "$prefix/lib/lavender-settings/plugins/plasma/kcms/systemsettings/kcm_rainbow_android_apps.so"
 # The ATL runtime service (tracker #1019 P2), into the same prefix; the spec puts its D-Bus
 # activation file and user unit where the session finds them. dbus-daemon is already installed for the apps test.
 dnf -y install --setopt=install_weak_deps=False cargo rust
@@ -180,6 +189,8 @@ dnf -y --use-host-config --installroot "$install_root" --releasever=45 --setopt=
   cd /
   unset LD_LIBRARY_PATH
   chroot "$install_root" /usr/bin/android-translation-layer --help
+  test -s "$install_root/usr/lib64/lavender-settings/plugins/plasma/kcms/systemsettings/kcm_rainbow_android_apps.so"
+  test ! -e "$install_root/usr/lib64/qt6/plugins/plasma/kcms/systemsettings/kcm_rainbow_android_apps.so"
 ) | tee out/installed-cli-help.txt
 grep -qi 'usage' out/installed-cli-help.txt
 cp "${rpm_file[0]}" out/

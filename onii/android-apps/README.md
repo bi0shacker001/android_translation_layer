@@ -4,6 +4,10 @@ The window that installs and manages the Android apps ATL runs, on Lavender (Fed
 Lilac (postmarketOS / Plasma Mobile). Design: mytop-project/tracker#1011, section 6 and
 the first-build plan in its comments.
 
+- On Fedora, Lavender Settings lists **Apps & Windows → Android apps** using the native private KCM
+  installed by `onii-atl`. It loads the same QML list, app details, and install confirmation as the
+  standalone window; stock KDE System Settings does not discover that private plugin.
+  Alpine's standalone entry point keeps using the same screens.
 - Qt 6 and Kirigami (QML) with a small C++ backend (`src/backend.*`). The installed
   inventory uses Android1's `ListProfiles` and `ListPackages(profile)` on the session
   bus. A locked profile is not queried, and a failed request is shown as unavailable
@@ -20,6 +24,8 @@ the first-build plan in its comments.
   confirm; `--app PACKAGE` opens an app's page; `--uninstall PACKAGE` asks to remove it.
 - `ATL_PROGRAM` overrides the ATL command (tests use a fake one). Tests use a fresh
   private D-Bus session, with a synthetic Android1 service and no service activation.
+  Fedora also loads the real KCM through KDE's plugin loader and exercises its profile selection,
+  app details, permission control, install confirmation/cancel, and standalone deep link under Qt Quick.
   The package smoke test checks the real service has the synthetic personal inventory
   before checking the window. A concurrent profile lock is also handled on the client by
   invalidating the outstanding result when Android1 emits ProfilesChanged. Android1 v1
