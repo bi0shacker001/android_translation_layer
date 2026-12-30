@@ -5,6 +5,7 @@
         "Icon": "application-vnd.android.package-archive",
         "FormFactors": ["desktop", "tablet", "handset"]
     },
+    "X-Rainbow-Android-AppLink": true,
     "X-KDE-Keywords": "android,apk,apps,permissions,storage,atl",
     "X-KDE-System-Settings-Parent-Category": "applications",
     "X-KDE-Weight": 35
