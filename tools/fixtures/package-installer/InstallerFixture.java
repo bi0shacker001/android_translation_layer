@@ -34,7 +34,9 @@ public class InstallerFixture extends Activity {
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
-		new Thread(this::run, "fixture").start();
+		new Thread(new Runnable() {
+			@Override public void run() { InstallerFixture.this.run(); }
+		}, "fixture").start();
 	}
 
 	private void marker(String name) {
