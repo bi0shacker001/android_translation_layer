@@ -63,7 +63,7 @@ jobs:
           ATL_LAVENDER_SETTINGS_EXECUTABLE: /usr/bin/lavender-settings
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "${{ needs.resolve.outputs.revision }}"
+          test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)" = "${{ needs.resolve.outputs.revision }}"
           meson setup "$RUNNER_TEMP/apps-build" onii/android-apps
           meson compile -C "$RUNNER_TEMP/apps-build" -j3
           meson test -C "$RUNNER_TEMP/apps-build" --print-errorlogs
