@@ -8,6 +8,10 @@ the first-build plan in its comments.
   installed by `onii-atl`. It loads the same QML list, app details, and install confirmation as the
   standalone window; stock KDE System Settings does not discover that private plugin.
   Alpine's standalone entry point keeps using the same screens.
+  A native Settings deep link uses `lavender-settings-launch kcm_rainbow_android_apps --args "personal PACKAGE"`
+  (profile ID followed by package name). Opening an installed app or reactivating
+  the Settings window uses the confirmed Android1 inventory. Other profiles keep their
+  existing read-only or locked list; an unknown or missing app never opens a different profile's detail.
 - Qt 6 and Kirigami (QML) with a small C++ backend (`src/backend.*`). The installed
   inventory uses Android1's `ListProfiles` and `ListPackages(profile)` on the session
   bus. A locked profile is not queried, and a failed request is shown as unavailable

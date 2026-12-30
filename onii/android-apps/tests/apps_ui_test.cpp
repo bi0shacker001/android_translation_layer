@@ -14,6 +14,8 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QPointer>
+#include <QProcess>
+#include <QScopeGuard>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QTemporaryDir>
@@ -101,11 +103,19 @@ private Q_SLOTS:
         QVERIFY(apk.open(QIODevice::WriteOnly));
         apk.write("synthetic apk");
         apk.close();
+        QFile otherApk(temp.filePath("data/_installed_apks_/org.example.other.apk"));
+        QVERIFY(otherApk.open(QIODevice::WriteOnly));
+        otherApk.write("synthetic second apk");
+        otherApk.close();
+        qputenv("ATL_TEST_INSPECT_LOG", QFile::encodeName(temp.filePath("inspect.log")));
         QFile command(temp.filePath("fake-atl"));
         QVERIFY(command.open(QIODevice::WriteOnly));
         command.write("#!/bin/sh\n[ \"$1\" = --inspect ] || exit 1\n"
-                      "case \"$2\" in */org.example.same.apk) ;; *) echo 'Cannot read fixture APK' >&2; exit 1;; esac\n"
-                      "printf '%s\\n' '{\"packageName\":\"org.example.same\",\"label\":\"Personal copy\",\"versionName\":\"1.0\",\"versionCode\":1,\"verdict\":\"reinstall\",\"permissions\":[\"android.permission.CAMERA\"]}'\n");
+                      "case \"$2\" in */org.example.same.apk) pkg=org.example.same; label='Personal copy';; "
+                      "*/org.example.other.apk) pkg=org.example.other; label='Other personal app';; "
+                      "*) echo 'Cannot read fixture APK' >&2; exit 1;; esac\n"
+                      "printf '%s\\n' \"$pkg\" >> \"$ATL_TEST_INSPECT_LOG\"\n"
+                      "printf '{\"packageName\":\"%s\",\"label\":\"%s\",\"versionName\":\"1.0\",\"versionCode\":1,\"verdict\":\"reinstall\",\"permissions\":[\"android.permission.CAMERA\"]}\\n' \"$pkg\" \"$label\"\n");
         command.close();
         QVERIFY(command.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
         qputenv("ATL_PROGRAM", QFile::encodeName(command.fileName()));
@@ -240,6 +250,121 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(routes, "closePage", Q_RETURN_ARG(QVariant, closed)));
         QVERIFY(!closed.toBool());
         ui->setParentItem(nullptr);
+    }
+
+    void nativeKcmDeepLinkAndActivationUseExactProfile()
+    {
+        service.secondPersonalApp = true;
+        const auto reset = qScopeGuard([&] { service.secondPersonalApp = false; service.denyPackages = false; });
+        QCoreApplication::addLibraryPath(qEnvironmentVariable("ATL_KCM_PLUGIN_ROOT"));
+        const auto metadata = KPluginMetaData::findPluginById(pluginNamespace, pluginId);
+        QVERIFY(metadata.isValid());
+        const QVariantList initial{QStringLiteral("personal"), QStringLiteral("org.example.same")};
+        const auto result = KQuickConfigModuleLoader::loadModule(metadata, this, initial);
+        QVERIFY2(result, qPrintable(result.errorString));
+        std::unique_ptr<KQuickConfigModule> module(result.plugin);
+        auto *ui = module->mainUi();
+        QVERIFY(ui);
+        auto *backend = module->property("backend").value<QObject *>();
+        auto *stack = findItem(ui, "androidAppsPageRow");
+        QVERIFY(backend);
+        QVERIFY(stack);
+        QQuickWindow window;
+        window.resize(900, 700);
+        ui->setParentItem(window.contentItem());
+        ui->setSize(QSizeF(window.size()));
+        window.show();
+        QTRY_VERIFY(backend->property("personalActions").toBool());
+        QTRY_COMPARE(stack->property("depth").toInt(), 2);
+        QTRY_VERIFY(findItem(ui, "androidAppDetails"));
+        QCOMPARE(findItem(ui, "androidAppDetails")->property("packageName").toString(), QStringLiteral("org.example.same"));
+
+        // Same already-loaded KCM, new exact target.
+        Q_EMIT module->activationRequested({QStringLiteral("personal"), QStringLiteral("org.example.other")});
+        QTRY_VERIFY(findItem(ui, "androidAppDetails"));
+        QTRY_VERIFY(findItem(ui, "androidAppDetails") &&
+                    findItem(ui, "androidAppDetails")->property("packageName").toString() == QStringLiteral("org.example.other"));
+        QTRY_VERIFY(findItem(ui, "androidPermissionChoice"));
+
+        // Same package ID in a different profile cannot open Personal's detail.
+        Q_EMIT module->activationRequested({QStringLiteral("work"), QStringLiteral("org.example.same")});
+        QTRY_COMPARE(backend->property("selectedProfile").toString(), QStringLiteral("work"));
+        QTRY_VERIFY(!backend->property("loading").toBool());
+        QVERIFY(!backend->property("personalActions").toBool());
+        QTRY_COMPARE(stack->property("depth").toInt(), 1);
+        QVERIFY(service.requested.contains("work"));
+
+        Q_EMIT module->activationRequested({QStringLiteral("secret"), QStringLiteral("org.example.same")});
+        QTRY_COMPARE(backend->property("selectedProfile").toString(), QStringLiteral("secret"));
+        QTRY_VERIFY(!backend->property("loading").toBool());
+        QVERIFY(backend->property("listError").toString().contains("locked", Qt::CaseInsensitive));
+        QVERIFY(!service.requested.contains("secret"));
+        QCOMPARE(stack->property("depth").toInt(), 1);
+
+        // Wrong/absent packages and malformed links are not converted to another app.
+        Q_EMIT module->activationRequested({QStringLiteral("personal"), QStringLiteral("org.example.missing")});
+        QTRY_COMPARE(backend->property("selectedProfile").toString(), QStringLiteral("personal"));
+        QTRY_VERIFY(backend->property("personalActions").toBool());
+        QTRY_COMPARE(stack->property("depth").toInt(), 1);
+        Q_EMIT module->activationRequested({QStringLiteral("unknown"), QStringLiteral("org.example.same")});
+        QTest::qWait(50);
+        QCOMPARE(stack->property("depth").toInt(), 1);
+        QVERIFY(!service.requested.contains("unknown"));
+
+        Q_EMIT module->activationRequested(initial);
+        QTRY_COMPARE(stack->property("depth").toInt(), 2);
+        QTRY_VERIFY(findItem(ui, "androidAppDetails"));
+        Q_EMIT module->activationRequested({QStringLiteral("personal"), QStringLiteral("../org.example.same")});
+        QTRY_COMPARE(stack->property("depth").toInt(), 1);
+
+        Q_EMIT module->activationRequested({QStringLiteral("work"), QStringLiteral("org.example.same")});
+        QTRY_COMPARE(backend->property("selectedProfile").toString(), QStringLiteral("work"));
+        QTRY_VERIFY(!backend->property("loading").toBool());
+        service.denyPackages = true;
+        Q_EMIT module->activationRequested(initial);
+        QTRY_COMPARE(backend->property("selectedProfile").toString(), QStringLiteral("personal"));
+        QTRY_VERIFY(!backend->property("loading").toBool());
+        QVERIFY(!backend->property("personalActions").toBool());
+        QVERIFY(backend->property("listError").toString().contains("denied", Qt::CaseInsensitive));
+        QCOMPARE(stack->property("depth").toInt(), 1);
+        ui->setParentItem(nullptr);
+    }
+
+    void actualLavenderSettingsCommandLineReactivates()
+    {
+        const QString executable = qEnvironmentVariable("ATL_LAVENDER_SETTINGS_EXECUTABLE");
+        if (executable.isEmpty())
+            QSKIP("The focused Fedora native Settings test supplies the installed published executable.");
+        service.secondPersonalApp = true;
+        const auto reset = qScopeGuard([&] { service.secondPersonalApp = false; });
+        QFile::remove(temp.filePath("inspect.log"));
+        auto inspected = [&] {
+            QFile log(temp.filePath("inspect.log"));
+            if (!log.open(QIODevice::ReadOnly))
+                return QStringList{};
+            return QString::fromUtf8(log.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        };
+        QProcess first;
+        first.setProcessChannelMode(QProcess::ForwardedChannels);
+        first.start(executable, {pluginId, QStringLiteral("--args"), QStringLiteral("personal org.example.same")});
+        const auto stop = qScopeGuard([&] {
+            if (first.state() != QProcess::NotRunning) {
+                first.kill();
+                first.waitForFinished(2000);
+            }
+        });
+        QVERIFY(first.waitForStarted());
+        QTRY_VERIFY_WITH_TIMEOUT(inspected().contains(QStringLiteral("org.example.same")), 20000);
+        QVERIFY(first.state() == QProcess::Running);
+
+        QProcess second;
+        second.setProcessChannelMode(QProcess::ForwardedChannels);
+        second.start(executable, {pluginId, QStringLiteral("--args"), QStringLiteral("personal org.example.other")});
+        QVERIFY(second.waitForStarted());
+        QTRY_VERIFY_WITH_TIMEOUT(inspected().contains(QStringLiteral("org.example.other")), 20000);
+        QTRY_COMPARE(second.state(), QProcess::NotRunning);
+        QCOMPARE(second.exitCode(), 0);
+        QVERIFY(first.state() == QProcess::Running);
     }
 
 #else

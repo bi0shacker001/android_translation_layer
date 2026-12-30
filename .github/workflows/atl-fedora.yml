@@ -6,6 +6,11 @@ on:
         description: Branch, tag or full commit SHA to qualify (empty uses dispatch commit)
         required: false
         type: string
+      android_apps_only:
+        description: Run the native Android Apps/Settings KCM tests without rebuilding the ATL runtime
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -27,7 +32,50 @@ jobs:
         run: |
           set -euo pipefail
           echo "revision=$(git rev-parse --verify HEAD^{commit})" >> "$GITHUB_OUTPUT"
+  android-apps-fedora:
+    if: inputs.android_apps_only == true
+    needs: resolve
+    runs-on: ubuntu-24.04
+    container: fedora:45
+    timeout-minutes: 25
+    steps:
+      - name: Prepare native Qt, KDE and Android Apps build dependencies
+        run: |
+          dnf -y install git curl gcc gcc-c++ meson ninja-build cmake dbus-daemon \
+            qt6-qtbase-devel qt6-qtdeclarative-devel extra-cmake-modules \
+            'cmake(KF6KCMUtils)' 'cmake(KF6CoreAddons)' 'cmake(KF6I18n)' kf6-kirigami
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.resolve.outputs.revision }}
+          persist-credentials: false
+      - name: Install the existing published Lavender Settings test host
+        shell: bash
+        run: |
+          set -euo pipefail
+          rpm=onii-lavender-settings-6.8.4-0.1.7.1.unstable.fc45.x86_64.rpm
+          curl -fsSL --retry 3 "https://mytop-project.github.io/carabiner/unstable/45/x86_64/$rpm" -o "$RUNNER_TEMP/$rpm"
+          printf '2ec897918b0e233a61acf2e70a7f0a3cb102995599ee06299ff28f17b6d6a6aa  %s\n' "$RUNNER_TEMP/$rpm" | sha256sum -c
+          dnf -y install "$RUNNER_TEMP/$rpm"
+          test -x /usr/bin/lavender-settings
+      - name: Run the actual native Android Apps backend and private Settings KCM
+        shell: bash
+        env:
+          ATL_LAVENDER_SETTINGS_EXECUTABLE: /usr/bin/lavender-settings
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ needs.resolve.outputs.revision }}"
+          meson setup "$RUNNER_TEMP/apps-build" onii/android-apps
+          meson compile -C "$RUNNER_TEMP/apps-build" -j3
+          meson test -C "$RUNNER_TEMP/apps-build" --print-errorlogs
+          cmake -S onii/android-apps/kcm -B "$RUNNER_TEMP/kcm-build" -G Ninja \
+            -DCMAKE_INSTALL_PREFIX=/usr -DKDE_INSTALL_LIBDIR=lib64 -DBUILD_TESTING=ON \
+            -DATL_KCM_TEST_ROOT=/usr/lib64/lavender-settings/plugins
+          cmake --build "$RUNNER_TEMP/kcm-build" -j3
+          cmake --install "$RUNNER_TEMP/kcm-build"
+          ctest --test-dir "$RUNNER_TEMP/kcm-build" --output-on-failure
+
   fedora45:
+    if: inputs.android_apps_only != true
     needs: resolve
     runs-on: ubuntu-24.04
     container: fedora:45
@@ -54,6 +102,7 @@ jobs:
   # Test apps for the headless check: the atl-probe app built from source on the
   # stock runner's Android SDK (a JVM in CI only), and the pinned upstream test APKs.
   fixtures:
+    if: inputs.android_apps_only != true
     needs: resolve
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -107,6 +156,7 @@ jobs:
   # Tracker #1007 G6: onii-atl for postmarketOS (Lilac), Alpine 3.23. Alpine runs
   # through docker on the host runner (the runner's actions cannot run inside musl on arm64).
   alpine:
+    if: inputs.android_apps_only != true
     needs: resolve
     strategy:
       fail-fast: false

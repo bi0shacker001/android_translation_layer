@@ -22,7 +22,8 @@ QtObject {
     }
 
     function openApp(packageName, askUninstall) {
-        if (!backend.personalActions || typeof packageName !== "string" || packageName.length === 0)
+        if (!backend.personalActions || typeof packageName !== "string"
+                || !backend.apps.some(app => app.packageName === packageName))
             return false
         clearToRoot()
         stack.push(Qt.resolvedUrl("AppPage.qml"), { packageName: packageName, askUninstall: askUninstall === true,

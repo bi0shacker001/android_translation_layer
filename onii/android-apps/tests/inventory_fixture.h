@@ -16,6 +16,7 @@ public:
 	QStringList requested;
 	bool denyPackages = false;
 	bool denyProfiles = false;
+	bool secondPersonalApp = false;
 	bool holdWork = false;
 	bool privateUnlocked = false;
 	bool holdPrivate = false;
@@ -50,9 +51,11 @@ public:
 			return true;
 		}
 		const QString label = profile == "personal" ? "Personal copy" : "Work copy";
-		const QJsonArray apps{
+		QJsonArray apps{
 			QJsonObject{{"packageName", "org.example.same"}, {"label", label}, {"versionName", "1.0"}, {"versionCode", 1}},
 		};
+		if (profile == "personal" && secondPersonalApp)
+			apps.append(QJsonObject{{"packageName", "org.example.other"}, {"label", "Other personal app"}, {"versionName", "1.0"}, {"versionCode", 1}});
 		auto answer = [connection, message, apps]() {
 			connection.send(message.createReply(QVariantList{QString::fromUtf8(QJsonDocument(apps).toJson())}));
 		};
