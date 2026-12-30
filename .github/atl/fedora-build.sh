@@ -25,6 +25,8 @@ dnf -y install --setopt=install_weak_deps=False \
   qt6-qtbase-devel qt6-qtdeclarative-devel cmake extra-cmake-modules \
   "cmake(KF6KCMUtils)" "cmake(KF6CoreAddons)" "cmake(KF6I18n)" kf6-kirigami
 
+python3 .github/atl/tests/test-fedora-wrapper.py
+
 test -x "$JAVA_HOME/bin/javac"
 "$JAVA_HOME/bin/javac" -version
 export PATH="$work/tools:$JAVA_HOME/bin:$prefix/bin:$PATH"

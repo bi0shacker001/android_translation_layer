@@ -27,10 +27,22 @@ export LD_LIBRARY_PATH=/usr/lib64/onii-atl/lib:/usr/lib64/onii-atl/lib/art:/usr/
 # uncompiled and the boot image is never built.
 # Menu entries start apps through this wrapper, not the private binary, so they get the paths above.
 export ATL_LAUNCHER=/usr/bin/android-translation-layer
-# --list, --inspect and --uninstall are only recognised as the first argument, so they go through untouched.
-case "$1" in
---list|--inspect|--uninstall) exec /usr/lib64/onii-atl/bin/android-translation-layer "$@" ;;
-esac
+# ATL removes profile selectors before choosing its native command. Find the same
+# first remaining argument without changing argv: the binary validates the profile.
+profile_value_pending=false
+for argument in "$@"; do
+    if "$profile_value_pending"; then
+        profile_value_pending=false
+        continue
+    fi
+    case "$argument" in
+    --profile) profile_value_pending=true ;;
+    --profile=*) ;;
+    --list|--inspect|--unpack-bundle|--uninstall|--confirm-uninstall|--keep-data|--uninstall=*)
+        exec /usr/lib64/onii-atl/bin/android-translation-layer "$@" ;;
+    *) break ;;
+    esac
+done
 exec /usr/lib64/onii-atl/bin/android-translation-layer -X -Xcompiler:/usr/lib64/onii-atl/bin/dex2oat "$@"
 WRAPPER
 chmod 0755 '%{buildroot}%{_bindir}/android-translation-layer'
