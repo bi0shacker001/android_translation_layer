@@ -264,6 +264,100 @@ fn profiles_packages_archives() {
     assert_eq!(fs::read_dir(data.join("_apks_")).unwrap().count(), 1);
 }
 
+/// What the native Android apps window relies on: bytes pinned to an inspection, the exact
+/// same package in two profiles, storage and data actions only for an active profile, and a
+/// destructive clear that waits for the app to stop.
+#[test]
+fn native_package_actions() {
+    let s = Session::start("actions");
+    let data = s.data();
+    const PKG: &str = "org.example.probe";
+    let v1 = s.apk("probe-1.apk", 1, "aa");
+    let v2 = s.apk("probe-2.apk", 2, "aa");
+    let other = s.apk("probe-other.apk", 3, "bb");
+    s.ok(&["profile-create", "Work", "work"]);
+    s.ok(&["profile-create", "Secret", "private"]);
+
+    // Inspect names the bytes it read and the profile it read them for.
+    let inspected = s.json(&["inspect", "work", &v2]);
+    let sha = rainbow_android::store::sha256_of(Path::new(&v2)).unwrap();
+    assert_eq!(inspected["apkSha256"], sha.as_str());
+    assert_eq!(inspected["apkSize"], fs::metadata(&v2).unwrap().len());
+    assert_eq!(inspected["profile"], "work");
+    assert!(inspected.get("path").is_none());
+
+    // An install pinned to other bytes is refused; the right ones go in.
+    let wrong = rainbow_android::store::sha256_of(Path::new(&v1)).unwrap();
+    s.fails(&["install", "work", &v2, "--expect-sha256", &wrong], "Invalid");
+    assert!(!data.join("profiles/work/_installed_apks_").join(format!("{PKG}.apk")).exists());
+    s.fails(&["install", "work", &v2, "--expect-sha256", "ABC"], "Invalid");
+    s.ok(&["install", "work", &v2, "--expect-sha256", &sha]);
+    // Unchanged enforcement: another signer and an older version are still refused.
+    s.fails(
+        &["install", "work", &other, "--expect-sha256", &rainbow_android::store::sha256_of(Path::new(&other)).unwrap()],
+        "SignerMismatch",
+    );
+    s.fails(&["install", "work", &v1, "--expect-sha256", &wrong], "Downgrade");
+
+    // The same package in a second profile keeps separate data, storage and clearing.
+    s.ok(&["install", "personal", &v1]);
+    let work_data = data.join(format!("profiles/work/{PKG}_"));
+    let personal_data = data.join(format!("{PKG}_"));
+    for (dir, bytes) in [(&work_data, 700usize), (&personal_data, 30usize)] {
+        fs::create_dir_all(dir.join("files")).unwrap();
+        fs::create_dir_all(dir.join("lib")).unwrap();
+        fs::write(dir.join("files/save.bin"), vec![1u8; bytes]).unwrap();
+        fs::write(dir.join("lib/libx.so"), b"lib").unwrap();
+    }
+    std::os::unix::fs::symlink(s.root.join("apks"), work_data.join("files/escape")).unwrap();
+    let work = s.json(&["storage", "work", PKG]);
+    let personal = s.json(&["storage", "personal", PKG]);
+    assert_eq!(work["data"], 700, "a link is counted as nothing and never followed: {work}");
+    assert_eq!(personal["data"], 30);
+    assert_eq!(work["app"].as_u64().unwrap(), fs::metadata(&v2).unwrap().len() + 3);
+    s.fails(&["storage", "work", "org.example.missing"], "NoSuchPackage");
+    s.fails(&["storage", "nosuch", PKG], "NoSuchProfile");
+    s.fails(&["storage", "work", "../x"], "Invalid");
+
+    // Clearing data stops the running app first and touches only that profile's copy.
+    s.ok(&["launch", "work", PKG]);
+    let log = s.root.join("atl.log");
+    wait_until("the app to start", || {
+        fs::read_to_string(&log).unwrap_or_default().contains(&format!("--gapplication-app-id {PKG}.p_work"))
+    });
+    s.ok(&["clear-data", "work", PKG]);
+    assert!(!work_data.join("files").exists());
+    assert!(work_data.join("lib/libx.so").is_file(), "native libraries stay");
+    assert!(s.root.join("apks").is_dir(), "the link was removed, not followed");
+    assert!(personal_data.join("files/save.bin").is_file(), "the other profile's data is untouched");
+    s.fails(&["clear-data", "work", "org.example.missing"], "NoSuchPackage");
+    s.fails(&["clear-cache", "work", "org.example.missing"], "NoSuchPackage");
+    s.fails(&["clear-data", "nosuch", PKG], "NoSuchProfile");
+    s.ok(&["clear-cache", "work", PKG]);
+
+    // Paused and locked profiles refuse every action on them and read nothing.
+    s.ok(&["install", "secret", &v1]);
+    fs::create_dir_all(data.join(format!("profiles/secret/{PKG}_/files"))).unwrap();
+    fs::write(data.join(format!("profiles/secret/{PKG}_/files/keep")), "x").unwrap();
+    s.ok(&["pause", "work"]);
+    s.ok(&["lock", "secret"]);
+    for (profile, error) in [("work", "Paused"), ("secret", "Locked")] {
+        s.fails(&["inspect", profile, &v1], error);
+        s.fails(&["install", profile, &v2], error);
+        s.fails(&["storage", profile, PKG], error);
+        s.fails(&["clear-data", profile, PKG], error);
+        s.fails(&["clear-cache", profile, PKG], error);
+        s.fails(&["uninstall", profile, PKG], error);
+        s.fails(&["launch", profile, PKG], error);
+    }
+    assert!(data.join(format!("profiles/secret/{PKG}_/files/keep")).is_file());
+    assert!(data.join(format!("profiles/work/_installed_apks_/{PKG}.apk")).is_file());
+    s.ok(&["resume", "work"]);
+    s.ok(&["uninstall", "work", PKG]);
+    assert!(personal_data.join("files/save.bin").is_file());
+    s.ok(&["storage", "personal", PKG]);
+}
+
 /// Methods and signals with their argument types, from introspection XML of one interface.
 fn members(xml: &str, interface: &str) -> BTreeMap<String, Vec<String>> {
     let start = xml.find(&format!("<interface name=\"{interface}\"")).expect("interface present");

@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 pub fn allowed_callers() -> Vec<PathBuf> {
     let list = option_env!("RAINBOW_ANDROID_ALLOWED_CALLERS").unwrap_or(
         "/usr/bin/rainbow-android-apps:/usr/bin/rainbow-android-ctl:\
-         /usr/lib64/onii-atl/bin/rainbow-android-apps:/usr/lib64/onii-atl/bin/rainbow-android-ctl",
+         /usr/lib64/onii-atl/bin/rainbow-android-apps:/usr/lib64/onii-atl/bin/rainbow-android-ctl:\
+         /usr/bin/lavender-settings",
     );
     list.split(':').filter(|p| !p.is_empty()).map(PathBuf::from).collect()
 }

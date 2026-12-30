@@ -33,6 +33,21 @@ Kirigami.ScrollablePage {
         return name.replace(/^android\.permission\./, "")
     }
 
+    // What the service's own inspection says will happen; nothing is guessed here.
+    function verdictText() {
+        if (!info)
+            return ""
+        switch (info.verdict) {
+        case "install": return qsTr("Is not installed in this profile yet")
+        case "update": return qsTr("Is newer than the installed version")
+        case "reinstall": return qsTr("Is the same version as the installed one")
+        case "downgrade": return qsTr("Is older than the installed version")
+        case "signer-mismatch": return qsTr("Is signed by someone else")
+        case "cannot-run": return qsTr("Cannot run on this device")
+        default: return qsTr("Cannot be checked")
+        }
+    }
+
     function refusal() {
         if (!info)
             return ""
@@ -84,7 +99,7 @@ Kirigami.ScrollablePage {
             actions: [
                 Kirigami.Action {
                     text: qsTr("Open")
-                    enabled: page.backend.personalActions
+                    enabled: page.backend.packageActions
                     onTriggered: page.backend.launch(page.info.packageName)
                 }
             ]
@@ -146,6 +161,20 @@ Kirigami.ScrollablePage {
                 text: !page.info ? "" : page.info.cannotRun ? qsTr("Cannot run on this device: %1").arg(page.info.cannotRun)
                                                             : qsTr("Runs on this device")
                 color: page.info && page.info.cannotRun ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
+            }
+            QQC2.Label {
+                objectName: "androidInstallProfile"
+                Kirigami.FormData.label: qsTr("Profile:")
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: page.info ? page.backend.profileName(page.info.profile) : ""
+            }
+            QQC2.Label {
+                objectName: "androidInstallVerdict"
+                Kirigami.FormData.label: qsTr("This file:")
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: page.verdictText()
             }
             QQC2.Label {
                 Kirigami.FormData.label: qsTr("Update:")
@@ -219,7 +248,7 @@ Kirigami.ScrollablePage {
             }
             QQC2.Button {
                 highlighted: true
-                enabled: page.backend.personalActions && page.allowed && !page.installing
+                enabled: page.backend.packageActions && page.allowed && !page.installing
                 text: !page.info ? qsTr("Install") : page.info.verdict === "update" ? qsTr("Update") : page.info.verdict === "reinstall" ? qsTr("Reinstall") : qsTr("Install")
                 icon.name: "install"
                 onClicked: {

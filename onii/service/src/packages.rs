@@ -165,18 +165,26 @@ fn place(
 }
 
 /// `Install`: reads an APK, checks it with ATL's `--inspect`, stores it once by its hash
-/// and installs it into the profile.
+/// and installs it into the profile. With `expected_sha256` the bytes read must be exactly
+/// the ones the caller inspected; anything else is refused before ATL sees the file.
+#[allow(clippy::too_many_arguments)]
 pub fn install(
     layout: &Layout,
     profiles: &Profiles,
     profile: &str,
     reader: &mut dyn Read,
     source: &str,
+    expected_sha256: Option<&str>,
     cancelled: &dyn Fn() -> bool,
     progress: &dyn Fn(f64),
 ) -> Result<Installed> {
     profiles.require_active(profile)?;
     let incoming = store::receive(layout, reader, cancelled)?;
+    if let Some(expected) = expected_sha256 {
+        if incoming.sha256 != expected {
+            return Err(Error::Invalid("The file is not the one that was checked; choose it again".into()));
+        }
+    }
     progress(0.3);
     let info = atl::inspect(&layout.profile_base(profile), &incoming.path)?;
     progress(0.6);
@@ -284,6 +292,35 @@ pub fn clear_data(layout: &Layout, profile: &str, package: &str) -> Result<()> {
 pub fn clear_cache(layout: &Layout, profile: &str, package: &str) -> Result<()> {
     require_installed(layout, profile, package)?;
     clear_cache_dir(profile, package)
+}
+
+/// `GetStorage`: bytes of the APK with its native libraries (`app`), of the app's data
+/// without them (`data`) and of its cache (`cache`), for exactly this profile's copy.
+/// Nothing is followed through a symbolic link, and a data or cache folder that is not a
+/// real folder of this user counts as empty.
+pub fn storage(layout: &Layout, profile: &str, package: &str) -> Result<Map<String, Value>> {
+    use std::os::unix::fs::MetadataExt;
+    require_installed(layout, profile, package)?;
+    let apk = std::fs::symlink_metadata(layout.installed_apk(profile, package))
+        .map(|m| if m.is_file() { m.size() } else { 0 })
+        .unwrap_or(0);
+    let data_dir = layout.data_dir(profile, package);
+    let (lib, data) = if fsutil::is_real_dir(&data_dir) {
+        let lib = fsutil::tree_size(&data_dir.join("lib"), &[]);
+        (lib, fsutil::tree_size(&data_dir, &[]).saturating_sub(lib))
+    } else {
+        (0, 0)
+    };
+    let uid = unsafe { libc::geteuid() };
+    let owned = |p: &Path| std::fs::symlink_metadata(p).map(|m| m.is_dir() && m.uid() == uid).unwrap_or(false);
+    let cache_dir = paths::cache_dir(profile, package);
+    let cache =
+        if owned(Path::new("/tmp/atl_cache")) && owned(&cache_dir) { fsutil::tree_size(&cache_dir, &[]) } else { 0 };
+    let mut out = Map::new();
+    out.insert("app".into(), (apk + lib).into());
+    out.insert("data".into(), data.into());
+    out.insert("cache".into(), cache.into());
+    Ok(out)
 }
 
 /// `Uninstall`. With `keep_data` the app's data, grants and settings stay.

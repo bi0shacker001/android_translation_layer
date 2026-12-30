@@ -10,24 +10,48 @@ the first-build plan in its comments.
   Alpine's standalone entry point keeps using the same screens.
   A native Settings deep link uses `lavender-settings-launch kcm_rainbow_android_apps --args "personal PACKAGE"`
   (profile ID followed by package name). Opening an installed app or reactivating
-  the Settings window uses the confirmed Android1 inventory. Other profiles keep their
-  existing read-only or locked list; an unknown or missing app never opens a different profile's detail.
+  the Settings window uses the confirmed Android1 inventory. An unlocked, active profile opens
+  its own detail page; a paused profile is listed read-only and a locked one is unavailable; an
+  unknown or missing app never opens a different profile's detail.
 - Qt 6 and Kirigami (QML) with a small C++ backend (`src/backend.*`). The installed
   inventory uses Android1's `ListProfiles` and `ListPackages(profile)` on the session
   bus. A locked profile is not queried, and a failed request is shown as unavailable
   rather than falling back to another profile. App names and versions come from the
   selected profile's inventory; unknown compatibility is not shown as unsupported.
-- Other profiles are read-only in this window. Existing personal-profile actions
-  retain the ATL command line (`--inspect`, `--install --no-portal`, `--uninstall`)
-  and local settings only after Android1 confirms the active personal inventory.
-  These actions cannot operate on another profile's selected row.
+- Package actions go to Android1 for the selected profile, and only while that profile is
+  unlocked and active (`Backend::packageActions`): `Inspect` and `Install` with the file as a
+  D-Bus file descriptor, `Uninstall`, `Launch`, `ClearCache`, `ClearData` and `GetStorage`.
+  The window never runs the ATL command line and never reads another profile's files.
+  `Backend::personalActions` is separate and stays Personal-only: permission answers, the
+  WebView list and icons, which this window still reads and writes directly.
+- A file is inspected for one profile and pinned: the profile, the file's identity
+  (device, inode, size, mtime) and the SHA-256 the service computed from the bytes it read. Install
+  re-opens the file, refuses it if the identity moved, and sends `expectedSha256` so the service
+  refuses other bytes. Selecting a profile or refreshing discards the pin. The service keeps
+  enforcing signer and version rules; the window only shows its verdict.
+- An install reports success only from the service's own terminal `OperationProgress` receipt
+  for the operation id the `Install` reply named, and only for the inspected package. Receipts
+  that arrive before that reply are held; `PackagesChanged` only reloads the list.
+- Clearing data and cache needs the explicit confirmation (`clearData(package, true)`); the
+  service then requires an installed app in an active profile, and stops and waits for the
+  app before it deletes anything but `lib/`.
+- Limits of what is real today: files are the only install source (there is no store, catalog,
+  download, provider or update check, so the window never says an update is available); the
+  installer behind ATL's Android `PackageInstaller` is a stub and the intent broker is empty, so
+  apps cannot install or hand off to other apps; "Open" for a non-Personal profile needs an ATL
+  with `--profile` (without it the service keeps data apart with a profile data base) and an
+  install there can finish without a menu entry (`menuEntry: false` in the receipt); sizes are
+  APK + `lib/`, data, and `/tmp/atl_cache/<app id>`, nothing else; permission and web content
+  settings are not shown for other profiles.
 - Per-app settings edit the files ATL reads, as specified in `doc/PackageState.md`:
   permission answers in `_registry_/<package>.grants.json` and the WebView list in
   `~/.config/atl/webview-allowlist`.
 - `rainbow-android-apps` opens the list; `rainbow-android-apps FILE.apk` opens the install
   confirm; `--app PACKAGE` opens an app's page; `--uninstall PACKAGE` asks to remove it.
-- `ATL_PROGRAM` overrides the ATL command (tests use a fake one). Tests use a fresh
-  private D-Bus session, with a synthetic Android1 service and no service activation.
+- Tests use a fresh private D-Bus session, with a synthetic Android1 service
+  (`tests/inventory_fixture.h`) and no service activation; there is no ATL command to fake.
+  The service's own session-bus test (`onii/service/tests/dbus_session.rs`) covers storage,
+  the pinned install, paused/locked refusal and the stop-before-clear rule.
   Fedora also loads the real KCM through KDE's plugin loader and exercises its profile selection,
   app details, permission control, install confirmation/cancel, and standalone deep link under Qt Quick.
   The package smoke test checks the real service has the synthetic personal inventory

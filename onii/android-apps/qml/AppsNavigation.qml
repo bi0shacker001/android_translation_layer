@@ -2,7 +2,8 @@
 import QtQuick
 
 // Both the standalone window and the settings page use the same list/detail navigation.
-// A profile may be listed without granting access to its app or package actions.
+// A profile may be listed without granting access to its app or package actions: those need
+// an unlocked, active profile (backend.packageActions). Personal-only settings are separate.
 QtObject {
     id: navigation
     objectName: "androidAppsNavigation"
@@ -15,14 +16,14 @@ QtObject {
     }
 
     function openFile(path) {
-        if (!backend.personalActions || typeof path !== "string" || path.length === 0)
+        if (!backend.packageActions || typeof path !== "string" || path.length === 0)
             return false
         stack.push(Qt.resolvedUrl("InstallPage.qml"), { path: path, backend: backend, navigation: navigation })
         return true
     }
 
     function openApp(packageName, askUninstall) {
-        if (!backend.personalActions || typeof packageName !== "string"
+        if (!backend.packageActions || typeof packageName !== "string"
                 || !backend.apps.some(app => app.packageName === packageName))
             return false
         clearToRoot()

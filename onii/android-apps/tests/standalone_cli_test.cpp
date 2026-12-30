@@ -35,17 +35,10 @@ private Q_SLOTS:
         QVERIFY(apk.open(QIODevice::WriteOnly));
         apk.write("synthetic APK");
         apk.close();
+        // The fixture service describes a plain file by its name and logs what it was asked to inspect.
         inspectLog = temp.filePath("inspect.log");
         qputenv("ATL_TEST_INSPECT_LOG", QFile::encodeName(inspectLog));
-        QFile command(temp.filePath("fixture-atl"));
-        QVERIFY(command.open(QIODevice::WriteOnly));
-        command.write("#!/bin/sh\n[ \"$1\" = --inspect ] || exit 1\n"
-                      "printf '%s\\n' \"$2\" >> \"$ATL_TEST_INSPECT_LOG\"\n"
-                      "printf '{\"packageName\":\"org.example.same\",\"label\":\"Personal copy\",\"versionName\":\"1.0\",\"versionCode\":1,\"verdict\":\"reinstall\",\"permissions\":[]}'\n");
-        command.close();
-        QVERIFY(command.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
-        qputenv("ATL_PROGRAM", QFile::encodeName(command.fileName()));
-        bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("standalone-cli-fixture"));
+        bus =QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("standalone-cli-fixture"));
         QVERIFY(bus.registerService(QStringLiteral("com.oniimediaworks.rainbow.Android1")));
         QVERIFY(bus.registerVirtualObject(QStringLiteral("/com/oniimediaworks/rainbow/Android1"), &service));
     }
@@ -71,12 +64,14 @@ private Q_SLOTS:
         QTest::addColumn<QStringList>("arguments");
         QTest::addColumn<QString>("requestedProfile");
         QTest::addColumn<bool>("detail");
-        QTest::newRow("legacy-personal") << QStringList{"--app", "org.example.same"} << QStringLiteral("personal") << true;
-        QTest::newRow("explicit-personal") << QStringList{"--profile", "personal", "--app", "org.example.same"} << QStringLiteral("personal") << true;
-        QTest::newRow("work-same-id") << QStringList{"--profile", "work", "--app", "org.example.same"} << QStringLiteral("work") << false;
-        QTest::newRow("locked") << QStringList{"--profile", "secret", "--app", "org.example.same"} << QStringLiteral("personal") << false;
-        QTest::newRow("missing-profile") << QStringList{"--profile", "missing", "--app", "org.example.same"} << QStringLiteral("personal") << false;
-        QTest::newRow("missing-package") << QStringList{"--profile", "personal", "--app", "org.example.missing"} << QStringLiteral("personal") << false;
+        QTest::addColumn<bool>("inspects");
+        QTest::newRow("legacy-personal") << QStringList{"--app", "org.example.same"} << QStringLiteral("personal") << true << true;
+        QTest::newRow("explicit-personal") << QStringList{"--profile", "personal", "--app", "org.example.same"} << QStringLiteral("personal") << true << true;
+        // Work's own detail page: storage from the service, nothing of Work read from disk.
+        QTest::newRow("work-same-id") << QStringList{"--profile", "work", "--app", "org.example.same"} << QStringLiteral("work") << true << false;
+        QTest::newRow("locked") << QStringList{"--profile", "secret", "--app", "org.example.same"} << QStringLiteral("personal") << false << false;
+        QTest::newRow("missing-profile") << QStringList{"--profile", "missing", "--app", "org.example.same"} << QStringLiteral("personal") << false << false;
+        QTest::newRow("missing-package") << QStringList{"--profile", "personal", "--app", "org.example.missing"} << QStringLiteral("personal") << false << false;
     }
 
     void actualProfileRoute()
@@ -84,7 +79,9 @@ private Q_SLOTS:
         QFETCH(QStringList, arguments);
         QFETCH(QString, requestedProfile);
         QFETCH(bool, detail);
+        QFETCH(bool, inspects);
         service.requested.clear();
+        service.calls.clear();
         QFile::remove(inspectLog);
         QProcess process;
         process.start(executable, arguments);
@@ -97,11 +94,15 @@ private Q_SLOTS:
         QVERIFY(process.waitForStarted());
         QTRY_VERIFY_WITH_TIMEOUT(service.requested.contains(requestedProfile) || process.state() == QProcess::NotRunning, 15000);
         QVERIFY2(process.state() == QProcess::Running, qPrintable(QString::fromUtf8(process.readAllStandardError())));
-        if (detail) {
+        if (detail && inspects) {
             QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(inspectLog).size() > 0, 15000);
             QFile log(inspectLog);
             QVERIFY(log.open(QIODevice::ReadOnly));
             QVERIFY(log.readAll().contains("org.example.same.apk"));
+        } else if (detail) {
+            QTRY_VERIFY_WITH_TIMEOUT(service.calls.contains(QStringLiteral("GetStorage:%1:org.example.same").arg(requestedProfile)), 15000);
+            QTest::qWait(300);
+            QVERIFY(!QFile::exists(inspectLog));
         } else {
             QTest::qWait(600);
             QVERIFY(!QFile::exists(inspectLog));

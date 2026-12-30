@@ -93,6 +93,11 @@
       <arg name="profile" type="s" direction="in"/>
       <arg name="package" type="s" direction="in"/>
     </method>
+    <method name="GetStorage">
+      <arg name="profile" type="s" direction="in"/>
+      <arg name="package" type="s" direction="in"/>
+      <arg name="storage_json" type="s" direction="out"/>
+    </method>
     <method name="GetAppSettings">
       <arg name="profile" type="s" direction="in"/>
       <arg name="package" type="s" direction="in"/>

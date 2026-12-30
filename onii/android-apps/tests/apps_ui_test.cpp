@@ -86,6 +86,12 @@ class AppsUiTest : public QObject
                                         Q_ARG(QVariant, argument)) && result.toBool();
     }
 
+    static bool closePage(QObject *routes)
+    {
+        QVariant result;
+        return QMetaObject::invokeMethod(routes, "closePage", Q_RETURN_ARG(QVariant, result)) && result.toBool();
+    }
+
     static bool openApp(QObject *routes)
     {
         QVariant result;
@@ -101,7 +107,8 @@ private Q_SLOTS:
         QIcon::setThemeName(QStringLiteral("breeze"));
         qputenv("ANDROID_APP_DATA_DIR", QFile::encodeName(temp.filePath("data")));
         qputenv("XDG_CONFIG_HOME", QFile::encodeName(temp.filePath("config")));
-        // Inventory still comes only from the D-Bus fixture. The synthetic CLI accepts inspect only.
+        // Inventory, inspection and every package action come only from the D-Bus fixture;
+        // it describes a plain file by its name. There is no ATL command line to call.
         QDir().mkpath(temp.filePath("data/_installed_apks_"));
         QFile apk(temp.filePath("data/_installed_apks_/org.example.same.apk"));
         QVERIFY(apk.open(QIODevice::WriteOnly));
@@ -112,18 +119,7 @@ private Q_SLOTS:
         otherApk.write("synthetic second apk");
         otherApk.close();
         qputenv("ATL_TEST_INSPECT_LOG", QFile::encodeName(temp.filePath("inspect.log")));
-        QFile command(temp.filePath("fake-atl"));
-        QVERIFY(command.open(QIODevice::WriteOnly));
-        command.write("#!/bin/sh\n[ \"$1\" = --inspect ] || exit 1\n"
-                      "case \"$2\" in */org.example.same.apk) pkg=org.example.same; label='Personal copy';; "
-                      "*/org.example.other.apk) pkg=org.example.other; label='Other personal app';; "
-                      "*) echo 'Cannot read fixture APK' >&2; exit 1;; esac\n"
-                      "printf '%s\\n' \"$pkg\" >> \"$ATL_TEST_INSPECT_LOG\"\n"
-                      "printf '{\"packageName\":\"%s\",\"label\":\"%s\",\"versionName\":\"1.0\",\"versionCode\":1,\"verdict\":\"reinstall\",\"permissions\":[\"android.permission.CAMERA\"]}\\n' \"$pkg\" \"$label\"\n");
-        command.close();
-        QVERIFY(command.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
-        qputenv("ATL_PROGRAM", QFile::encodeName(command.fileName()));
-        bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("ui-fixture-server"));
+        bus =QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("ui-fixture-server"));
         QVERIFY(bus.registerService(QStringLiteral("com.oniimediaworks.rainbow.Android1")));
         QVERIFY(bus.registerVirtualObject(QStringLiteral("/com/oniimediaworks/rainbow/Android1"), &service));
     }
@@ -157,8 +153,9 @@ private Q_SLOTS:
         QCOMPARE(stack->property("depth").toInt(), 1);
         saveCapture(window, "settings-list-wide");
 
-        // A real pointer press in the KCM opens the existing app detail screen.
-        qputenv("ATL_PROGRAM", "/bin/false");
+        // A real pointer press in the KCM opens the existing app detail screen. The service
+        // refuses the inspection first, then answers when asked again.
+        service.denyActions = true;
         click(row);
         QTRY_COMPARE(stack->property("depth").toInt(), 2);
         QTRY_VERIFY(findItem(ui, "androidAppDetails"));
@@ -167,7 +164,7 @@ private Q_SLOTS:
         QVERIFY(!findItem(ui, "androidAppDetails")->property("notice").toString().isEmpty());
         QTRY_VERIFY(findButton(ui, QStringLiteral("Try again")));
         saveCapture(window, "settings-inspect-error");
-        qputenv("ATL_PROGRAM", QFile::encodeName(temp.filePath("fake-atl")));
+        service.denyActions = false;
         click(findButton(ui, QStringLiteral("Try again")));
         QTRY_VERIFY(findItem(ui, "androidPermissionChoice"));
         QTRY_VERIFY(!findItem(ui, "androidAppDetails")->property("loadingInfo").toBool());
@@ -196,19 +193,40 @@ private Q_SLOTS:
         saveCapture(window, "settings-details-wide");
         auto *routes = ui->findChild<QObject *>("androidAppsNavigation");
         QVERIFY(routes);
-        // Switching profile returns to the list and the backend admits read-only inventory only.
+        // Switching profile returns to the list. An active Work profile gets package actions
+        // from the service, but never Personal's permission and web content settings.
         QVERIFY(QMetaObject::invokeMethod(routes, "selectProfile", Q_ARG(QVariant, QVariant(QStringLiteral("work")))));
         QTRY_COMPARE(stack->property("depth").toInt(), 1);
         QTRY_COMPARE(backend->property("selectedProfile").toString(), QStringLiteral("work"));
         QTRY_VERIFY(!backend->property("loading").toBool());
         QVERIFY(!backend->property("personalActions").toBool());
+        QVERIFY(backend->property("packageActions").toBool());
         QTRY_VERIFY(findItem(ui, "androidAppRow"));
-        QVERIFY(!findItem(ui, "androidAppRow")->isEnabled());
-        QVERIFY(!openApp(routes));
-        QVERIFY(!navigate(routes, "openFile", QStringLiteral("/tmp/fixture.apk")));
-        QCOMPARE(stack->property("depth").toInt(), 1);
+        QVERIFY(findItem(ui, "androidAppRow")->isEnabled());
         QVERIFY(service.requested.contains("work"));
-        saveCapture(window, "settings-readonly-wide");
+        const auto inspectedBefore = service.inspectedFiles;
+        service.calls.clear();
+        QVERIFY(openApp(routes));
+        QTRY_COMPARE(stack->property("depth").toInt(), 2);
+        QTRY_VERIFY(findItem(ui, "androidAppDetails"));
+        QCOMPARE(findItem(ui, "androidAppDetails")->property("packageName").toString(), QStringLiteral("org.example.same"));
+        QTRY_VERIFY(service.calls.contains("GetStorage:work:org.example.same"));
+        QTRY_VERIFY(findItem(ui, "androidStorageApp")->property("text").toString() != QStringLiteral("Unknown"));
+        QVERIFY(findItem(ui, "androidAppSource")->isVisible()); // "Installed from a link", from the record
+        QVERIFY(!findItem(ui, "androidPersonalSettings")->isVisible());
+        QVERIFY(!findItem(ui, "androidPermissionChoice"));
+        QVERIFY(findItem(ui, "androidClearData")->isEnabled());
+        QTest::qWait(100);
+        QCOMPARE(service.inspectedFiles, inspectedBefore); // nothing of Work was read to describe it
+        saveCapture(window, "settings-work-details-wide");
+        QVERIFY(closePage(routes));
+        QTRY_COMPARE(stack->property("depth").toInt(), 1);
+        QVERIFY(navigate(routes, "openFile", QStringLiteral("/tmp/fixture.apk")));
+        QTRY_COMPARE(stack->property("depth").toInt(), 2);
+        QTRY_VERIFY(findItem(ui, "androidInstallConfirm"));
+        QVERIFY(closePage(routes));
+        QTRY_COMPARE(stack->property("depth").toInt(), 1);
+        saveCapture(window, "settings-work-list-wide");
 
         // A locked profile is not queried and presents an unavailable list, not personal data.
         QVERIFY(QMetaObject::invokeMethod(routes, "selectProfile", Q_ARG(QVariant, QVariant(QStringLiteral("secret")))));
@@ -290,13 +308,25 @@ private Q_SLOTS:
                     findItem(ui, "androidAppDetails")->property("packageName").toString() == QStringLiteral("org.example.other"));
         QTRY_VERIFY(findItem(ui, "androidPermissionChoice"));
 
-        // Same package ID in a different profile cannot open Personal's detail.
+        // The same package ID in an active Work profile opens Work's own detail page: package
+        // actions yes, Personal's files and settings never.
         Q_EMIT module->activationRequested({QStringLiteral("work"), QStringLiteral("org.example.same")});
         QTRY_COMPARE(backend->property("selectedProfile").toString(), QStringLiteral("work"));
         QTRY_VERIFY(!backend->property("loading").toBool());
         QVERIFY(!backend->property("personalActions").toBool());
-        QTRY_COMPARE(stack->property("depth").toInt(), 1);
+        QVERIFY(backend->property("packageActions").toBool());
+        QTRY_COMPARE(stack->property("depth").toInt(), 2);
+        QTRY_VERIFY(findItem(ui, "androidAppDetails"));
+        QCOMPARE(findItem(ui, "androidAppDetails")->property("packageName").toString(), QStringLiteral("org.example.same"));
+        QVERIFY(!findItem(ui, "androidPermissionChoice"));
         QVERIFY(service.requested.contains("work"));
+
+        // A paused profile is listed but nothing opens.
+        Q_EMIT module->activationRequested({QStringLiteral("nap"), QStringLiteral("org.example.same")});
+        QTRY_COMPARE(backend->property("selectedProfile").toString(), QStringLiteral("nap"));
+        QTRY_VERIFY(!backend->property("loading").toBool());
+        QVERIFY(!backend->property("packageActions").toBool());
+        QTRY_COMPARE(stack->property("depth").toInt(), 1);
 
         Q_EMIT module->activationRequested({QStringLiteral("secret"), QStringLiteral("org.example.same")});
         QTRY_COMPARE(backend->property("selectedProfile").toString(), QStringLiteral("secret"));
@@ -397,7 +427,8 @@ private Q_SLOTS:
         QTest::addColumn<QString>("selected");
         QTest::addColumn<bool>("detail");
         QTest::newRow("personal") << QStringLiteral("personal") << QStringLiteral("org.example.same") << QStringLiteral("personal") << true;
-        QTest::newRow("work-same-id") << QStringLiteral("work") << QStringLiteral("org.example.same") << QStringLiteral("work") << false;
+        QTest::newRow("work-same-id") << QStringLiteral("work") << QStringLiteral("org.example.same") << QStringLiteral("work") << true;
+        QTest::newRow("paused") << QStringLiteral("nap") << QStringLiteral("org.example.same") << QStringLiteral("nap") << false;
         QTest::newRow("locked") << QStringLiteral("secret") << QStringLiteral("org.example.same") << QStringLiteral("secret") << false;
         QTest::newRow("missing-profile") << QStringLiteral("missing") << QStringLiteral("org.example.same") << QStringLiteral("personal") << false;
         QTest::newRow("missing-package") << QStringLiteral("personal") << QStringLiteral("org.example.missing") << QStringLiteral("personal") << false;
@@ -410,6 +441,7 @@ private Q_SLOTS:
         QFETCH(QString, selected);
         QFETCH(bool, detail);
         service.requested.clear();
+        service.calls.clear();
         QFile::remove(temp.filePath("inspect.log"));
         Backend backend;
         QQmlApplicationEngine engine;
@@ -431,17 +463,29 @@ private Q_SLOTS:
         if (detail) {
             QTRY_VERIFY(findItem(window->contentItem(), "androidAppDetails"));
             QCOMPARE(findItem(window->contentItem(), "androidAppDetails")->property("packageName").toString(), package);
-            QTRY_VERIFY(findItem(window->contentItem(), "androidPermissionChoice"));
-            saveCapture(*window, "standalone-details");
+            if (profile == QStringLiteral("work")) {
+                // Work's own copy, through the service: no personal settings, nothing inspected from disk.
+                QVERIFY(service.requested.contains(profile));
+                QVERIFY(!backend.personalActions());
+                QVERIFY(backend.packageActions());
+                QCOMPARE(backend.apps().first().toMap().value("label").toString(), QStringLiteral("Work copy"));
+                QTRY_VERIFY(service.calls.contains("GetStorage:work:org.example.same"));
+                QVERIFY(!findItem(window->contentItem(), "androidPermissionChoice"));
+                QVERIFY(!QFile::exists(temp.filePath("inspect.log")));
+                saveCapture(*window, "standalone-work-details");
+            } else {
+                QTRY_VERIFY(findItem(window->contentItem(), "androidPermissionChoice"));
+                saveCapture(*window, "standalone-details");
+            }
         } else {
             QVERIFY(!findItem(window->contentItem(), "androidAppDetails"));
             QVERIFY(!QFile::exists(temp.filePath("inspect.log")));
-            if (profile == QStringLiteral("work")) {
+            if (profile == QStringLiteral("nap")) {
                 QVERIFY(service.requested.contains(profile));
-                QVERIFY(!backend.personalActions());
-                QCOMPARE(backend.apps().first().toMap().value("label").toString(), QStringLiteral("Work copy"));
+                QVERIFY(!backend.packageActions());
             }
             if (profile == QStringLiteral("secret")) {
+                QVERIFY(!backend.packageActions());
                 QVERIFY(!service.requested.contains(profile));
                 QVERIFY(backend.listError().contains("locked", Qt::CaseInsensitive));
             }

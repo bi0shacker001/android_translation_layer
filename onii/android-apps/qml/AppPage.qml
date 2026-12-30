@@ -16,8 +16,10 @@ Kirigami.ScrollablePage {
     property bool askUninstall: false
     property var info: null
     property bool loadingInfo: true
+    // The installed APK is read directly only in Personal, for its permission list.
     readonly property string apkPath: page.backend.installedApk(packageName)
-    property var store: page.backend.storage(packageName)
+    // Sizes from the service for this profile's copy; empty until they arrive.
+    property var store: ({})
     ListModel { id: permissionGroups }
     property int webview: page.backend.webviewState(packageName)
     property string notice: ""
@@ -32,10 +34,19 @@ Kirigami.ScrollablePage {
 
     title: label
 
-    function reloadStorage() { store = page.backend.storage(packageName) }
+    function reloadStorage() { page.backend.loadStorage(packageName) }
+
+    function sizeText(bytes) {
+        return bytes === undefined ? qsTr("Unknown") : page.backend.formatSize(bytes)
+    }
 
     function reloadInfo() {
-        if (!page.backend.personalActions || !apkPath) {
+        if (!page.backend.personalActions) {
+            // Permissions come from the APK, which only Personal's files let this window read.
+            loadingInfo = false
+            return
+        }
+        if (!apkPath) {
             loadingInfo = false
             notice = qsTr("App information is unavailable.")
             return
@@ -45,7 +56,7 @@ Kirigami.ScrollablePage {
         page.backend.inspect(apkPath)
     }
 
-    Component.onCompleted: reloadInfo()
+    Component.onCompleted: { reloadInfo(); reloadStorage() }
     onAppChanged: if (app && askUninstall) { askUninstall = false; uninstallDialog.open() }
 
     Connections {
@@ -72,6 +83,18 @@ Kirigami.ScrollablePage {
                 page.navigation.closePage()
             else
                 page.notice = message
+        }
+        function onStorageLoaded(p, sizes) {
+            if (p === page.packageName)
+                page.store = sizes
+        }
+        function onActionFinished(p, action, ok, message) {
+            if (p !== page.packageName)
+                return
+            if (!ok)
+                page.notice = message
+            if (action !== "launch")
+                page.reloadStorage()
         }
     }
 
@@ -108,7 +131,15 @@ Kirigami.ScrollablePage {
                     wrapMode: Text.Wrap
                 }
                 QQC2.Label {
+                    objectName: "androidAppVersion"
                     text: page.app ? qsTr("Version %1").arg(page.app.versionName || page.app.versionCode) : ""
+                }
+                QQC2.Label {
+                    objectName: "androidAppSource"
+                    readonly property string sourceText: page.app ? page.backend.sourceText(page.app.source) : ""
+                    visible: sourceText !== ""
+                    text: sourceText
+                    color: Kirigami.Theme.disabledTextColor
                 }
                 QQC2.Label {
                     visible: page.app !== null && page.app.runsHereKnown && !page.app.runsHere
@@ -120,23 +151,33 @@ Kirigami.ScrollablePage {
 
         RowLayout {
             visible: page.app !== null
-            enabled: page.backend.personalActions
+            enabled: page.backend.packageActions
             QQC2.Button {
+                objectName: "androidAppOpen"
                 highlighted: true
-                enabled: page.app !== null && page.app.runsHere
+                // Unknown compatibility is not treated as unsupported.
+                enabled: page.app !== null && (!page.app.runsHereKnown || page.app.runsHere)
                 text: qsTr("Open")
                 icon.name: "media-playback-start"
-                onClicked: page.backend.launch(page.packageName)
+                onClicked: {
+                    page.notice = ""
+                    if (!page.backend.launch(page.packageName))
+                        page.notice = qsTr("Could not start the app.")
+                }
             }
             QQC2.Button {
+                objectName: "androidAppUninstall"
                 text: qsTr("Uninstall")
                 icon.name: "edit-delete"
                 onClicked: uninstallDialog.open()
             }
         }
 
+        // Permission grants and web content are this window's own Personal files; no other
+        // profile's settings are read or written here.
         Kirigami.FormLayout {
-            visible: page.app !== null
+            objectName: "androidPersonalSettings"
+            visible: page.app !== null && page.backend.personalActions
             enabled: page.backend.personalActions
             Layout.fillWidth: true
 
@@ -230,29 +271,41 @@ Kirigami.ScrollablePage {
                 wrapMode: Text.Wrap
                 text: qsTr("Not available: requests fail immediately. Features that need Google, such as Google sign-in, push messages and Play Integrity checks, won't work in this app.")
             }
+        }
+
+        Kirigami.FormLayout {
+            objectName: "androidStorage"
+            visible: page.app !== null
+            enabled: page.backend.packageActions
+            Layout.fillWidth: true
 
             Kirigami.Separator {
                 Kirigami.FormData.isSection: true
                 Kirigami.FormData.label: qsTr("Storage")
             }
             QQC2.Label {
+                objectName: "androidStorageApp"
                 Kirigami.FormData.label: qsTr("App:")
-                text: page.backend.formatSize(page.store.app || 0)
+                text: page.sizeText(page.store.app)
             }
             QQC2.Label {
+                objectName: "androidStorageData"
                 Kirigami.FormData.label: qsTr("Data:")
-                text: page.backend.formatSize(page.store.data || 0)
+                text: page.sizeText(page.store.data)
             }
             QQC2.Label {
+                objectName: "androidStorageCache"
                 Kirigami.FormData.label: qsTr("Cache:")
-                text: page.backend.formatSize(page.store.cache || 0)
+                text: page.sizeText(page.store.cache)
             }
             RowLayout {
                 QQC2.Button {
+                    objectName: "androidClearCache"
                     text: qsTr("Clear cache")
                     onClicked: clearCacheDialog.open()
                 }
                 QQC2.Button {
+                    objectName: "androidClearData"
                     text: qsTr("Clear data")
                     onClicked: clearDataDialog.open()
                 }
@@ -297,9 +350,10 @@ Kirigami.ScrollablePage {
                 text: qsTr("Clear cache")
                 onTriggered: {
                     clearCacheDialog.close()
-                    if (!page.backend.clearCache(page.packageName))
+                    page.notice = ""
+                    // The dialog is the explicit confirmation the backend requires.
+                    if (!page.backend.clearCache(page.packageName, true))
                         page.notice = qsTr("Could not clear the cache.")
-                    page.reloadStorage()
                 }
             },
             Kirigami.Action {
@@ -320,9 +374,10 @@ Kirigami.ScrollablePage {
                 icon.name: "edit-delete"
                 onTriggered: {
                     clearDataDialog.close()
-                    if (!page.backend.clearData(page.packageName))
+                    page.notice = ""
+                    // The dialog is the explicit confirmation the backend requires.
+                    if (!page.backend.clearData(page.packageName, true))
                         page.notice = qsTr("Could not delete the data.")
-                    page.reloadStorage()
                 }
             },
             Kirigami.Action {

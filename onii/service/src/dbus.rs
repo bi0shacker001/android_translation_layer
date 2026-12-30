@@ -432,10 +432,16 @@ impl Service {
         require_manager(conn, &hdr).await?;
         let core = self.core();
         core.profiles().get(&profile)?;
+        // A paused or locked profile is not read, not even to show what an update would do.
+        core.profiles().require_active(&profile)?;
         let mut file = file_from(apk);
         let incoming = crate::store::receive(&core.layout, &mut file, &|| false)?;
         let mut info = crate::atl::inspect(&core.layout.profile_base(&profile), &incoming.path)?;
         info.remove("path"); // a temporary file of the service, meaningless to the caller
+                             // What the service read, so a caller can pin an install to these exact bytes.
+        info.insert("apkSha256".into(), incoming.sha256.clone().into());
+        info.insert("apkSize".into(), incoming.size.into());
+        info.insert("profile".into(), profile.clone().into());
         Ok(to_json_string(&Json::Object(info)))
     }
 
@@ -450,7 +456,11 @@ impl Service {
         require_manager(conn, &hdr).await?;
         let source = take_str(&mut options, "source")?.unwrap_or_else(|| "file".into());
         let confirmed = take_bool(&mut options, "confirmed")?.unwrap_or(false);
+        let expected_sha256 = take_str(&mut options, "expectedSha256")?;
         no_more_keys(&options)?;
+        if expected_sha256.as_deref().is_some_and(|s| !crate::store::valid_sha256(s)) {
+            return Err(Error::Invalid("\"expectedSha256\" must be 64 lowercase hex digits".into()));
+        }
         if !packages::valid_source(&source) {
             return Err(Error::Invalid(format!("\"{source}\" is not an install source")));
         }
@@ -467,8 +477,16 @@ impl Service {
             Some(profile.clone()),
             After::Packages(profile),
             Box::new(move |core, cancelled, progress| {
-                let done =
-                    packages::install(&core.layout, &core.profiles(), &p, &mut input, &source, cancelled, progress)?;
+                let done = packages::install(
+                    &core.layout,
+                    &core.profiles(),
+                    &p,
+                    &mut input,
+                    &source,
+                    expected_sha256.as_deref(),
+                    cancelled,
+                    progress,
+                )?;
                 let mut d = Dict::new();
                 d.insert("package".into(), ov(done.package));
                 d.insert("menuEntry".into(), ov(done.menu_entry));
@@ -516,9 +534,16 @@ impl Service {
         keep_data: bool,
     ) -> Result<()> {
         require_manager(conn, &hdr).await?;
-        self.core.profiles().get(&profile)?;
+        paths::check_package(&package)?;
+        let profiles = self.core.profiles();
+        profiles.get(&profile)?;
+        profiles.require_active(&profile)?;
         self.check_not_busy(&profile)?;
         self.core.launcher.stop(&profile, &package);
+        // Never remove the files of an app that is still running and writing to them.
+        if !self.core.launcher.wait_app_idle(&profile, &package, std::time::Duration::from_secs(5)) {
+            return Err(Error::Busy(format!("{package} is still running; close it and try again")));
+        }
         packages::uninstall(&self.core.layout, &self.core.profiles(), &profile, &package, keep_data)?;
         Self::packages_changed(&emitter, &profile).await?;
         Ok(())
@@ -593,8 +618,18 @@ impl Service {
         package: String,
     ) -> Result<()> {
         require_manager(conn, &hdr).await?;
-        self.core.profiles().get(&profile)?;
+        paths::check_package(&package)?;
+        let profiles = self.core.profiles();
+        profiles.get(&profile)?;
+        profiles.require_active(&profile)?;
+        // Exactly this profile's copy must be installed; nothing is stopped or deleted otherwise.
+        packages::require_installed(&self.core.layout, &profile, &package)?;
+        self.check_not_busy(&profile)?;
         self.core.launcher.stop(&profile, &package);
+        // Never delete the data of an app that is still running and writing to it.
+        if !self.core.launcher.wait_app_idle(&profile, &package, std::time::Duration::from_secs(5)) {
+            return Err(Error::Busy(format!("{package} is still running; close it and try again")));
+        }
         packages::clear_data(&self.core.layout, &profile, &package)
     }
 
@@ -606,8 +641,28 @@ impl Service {
         package: String,
     ) -> Result<()> {
         require_manager(conn, &hdr).await?;
-        self.core.profiles().get(&profile)?;
+        paths::check_package(&package)?;
+        let profiles = self.core.profiles();
+        profiles.get(&profile)?;
+        profiles.require_active(&profile)?;
         packages::clear_cache(&self.core.layout, &profile, &package)
+    }
+
+    /// Sizes of one installed app's APK, data and cache in exactly this profile.
+    async fn get_storage(
+        &self,
+        #[zbus(header)] hdr: Header<'_>,
+        #[zbus(connection)] conn: &Connection,
+        profile: String,
+        package: String,
+    ) -> Result<String> {
+        require_manager(conn, &hdr).await?;
+        paths::check_package(&package)?;
+        let profiles = self.core.profiles();
+        profiles.get(&profile)?;
+        profiles.require_active(&profile)?;
+        let map = packages::storage(&self.core.layout, &profile, &package)?;
+        Ok(to_json_string(&Json::Object(map)))
     }
 
     async fn get_app_settings(

@@ -16,6 +16,7 @@ endif
 callers = ':'.join([
   bindir / 'rainbow-android-apps', bindir / 'rainbow-android-ctl',
   '/usr/bin/rainbow-android-apps', '/usr/bin/rainbow-android-ctl',
+  '/usr/bin/lavender-settings',
 ])
 cargo_env = environment({
   'RAINBOW_ANDROID_ATL_DEFAULT': get_option('atl_command'),

@@ -16,7 +16,7 @@ profiles). Version 1. Change this file and the XML together, first.
   `_registry_/<package>.json` (`doc/Profiles.md`, `doc/PackageState.md`). ATL keeps
   writing the files `doc/PackageState.md` lists for it (grants, icons, data).
 - Without the service, ATL works as before in the `personal` profile, and the Android
-  apps window keeps using ATL's command line.
+  apps window requires the service for package actions.
 
 ## Caller identity
 
@@ -26,8 +26,9 @@ profiles). Version 1. Change this file and the XML together, first.
   each change that removes data or widens a rule is confirmed in the calling tool's own
   dialog first. The list holds the Android apps window and `rainbow-android-ctl` (the
   service's command-line client, which is itself the confirmation: a person typed the
-  command); Lavender Settings and the Environment Manager are added when they use the
-  service (tracker#1019 P5, P19). A caller inside an app scope (`app-atl-*.scope`) is
+  command), and the maintained `/usr/bin/lavender-settings` executable hosting the same
+  native Android apps module. The Environment Manager is added when it uses the service.
+  A caller inside an app scope (`app-atl-*.scope`) is
   always refused.
 - `Request` is for ATL processes only. The service never trusts a profile or package
   named in the arguments: it reads the caller's process from the bus
@@ -58,14 +59,15 @@ caller learns at once that it is newer than the service.
 
 | Method | Does |
 |---|---|
-| `Inspect(profile, fd) → s` | `--inspect` JSON, with `installed` read from that profile. |
-| `Install(profile, fd, options) → operation` | Installs or updates. `options`: `source` (s: `file`, `link`, `catalog:<id>`, `app:<package>`), `confirmed` (b, true only after the caller showed the install confirmation). Refuses `signer-mismatch`, `downgrade` and `cannot-run` with the error of that name. |
+| `Inspect(profile, fd) → s` | `--inspect` JSON, with `installed` read from that profile, plus `apkSha256` and `apkSize` (the bytes the service read) and `profile`. `Paused` or `Locked` for a profile that is not active. |
+| `Install(profile, fd, options) → operation` | Installs or updates. `options`: `source` (s: `file`, `link`, `catalog:<id>`, `app:<package>`), `confirmed` (b, true only after the caller showed the install confirmation), `expectedSha256` (s, optional: the `apkSha256` of the inspection; other bytes fail with `Invalid` before ATL sees them). Refuses `signer-mismatch`, `downgrade` and `cannot-run` with the error of that name. |
 | `InstallExisting(profile, from_profile, package) → operation` | Installs the same APK (store link, same signer) into another profile, data separate. |
-| `Uninstall(profile, package, keep_data)` | As `--uninstall`, in that profile. |
+| `Uninstall(profile, package, keep_data)` | As `--uninstall`, in that profile, which must be active. Stops the app and waits up to 5 s for it to end (`Busy` if it did not). |
 | `ListPackages(profile) → s` | As `--list`, plus each package's record fields. |
 | `Launch(profile, package, intent_json)` | Starts the app in that profile, in its sandbox and scope. `intent_json` may be `""` for the launcher activity, or `{"data": "<uri>"}` to open a link or file (passed to ATL's `--uri`); other intent fields come with the intent broker (tracker#1019 P13) and are `Invalid` until then. |
 | `Stop(profile, package)` | Ends the app's processes. |
-| `ClearData`, `ClearCache` | As the Android apps window does today, in that profile. |
+| `ClearData`, `ClearCache` | In that active profile, for an app installed there (`NoSuchPackage` otherwise). `ClearData` stops the app and waits up to 5 s for it to end (`Busy` if it did not) before deleting everything but `lib/`. Links are removed, never followed. |
+| `GetStorage(profile, package) → s` | `{"app", "data", "cache"}` in bytes for that profile's copy (`app` is the APK with `lib/`, `data` the rest of the data folder). Links are never followed; the profile must be active. |
 | `GetAppSettings`, `SetAppSettings` | Read and replace `_registry_/<package>.settings.json` (`doc/PackageState.md`). |
 
 ### Operations
@@ -74,6 +76,11 @@ Long methods return an operation id at once and report through `OperationProgres
 (`state`: `running`, `done`, `failed`, `cancelled`; on `failed`, `details` holds `error`
 (s, an error name below) and `message` (s, one plain sentence)). `CancelOperation` stops
 one that has not finished; a cancelled install leaves the previous version in place.
+
+Ordering a caller must expect: `running` can arrive before the method's reply that names the
+operation, and `PackagesChanged` is sent before the `done` receipt. Only the terminal
+`OperationProgress` of the operation id the reply named is the result; buffer terminal
+receipts seen while a call is in flight, and never treat `PackagesChanged` as success.
 
 ### `Request(service, target, payload) → (decision, result)`
 

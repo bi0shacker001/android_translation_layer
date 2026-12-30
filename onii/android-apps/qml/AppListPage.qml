@@ -34,7 +34,7 @@ Kirigami.ScrollablePage {
             id: addFromFile
             icon.name: "list-add"
             text: qsTr("Add from file…")
-            enabled: page.backend.personalActions
+            enabled: page.backend.packageActions
             onTriggered: fileDialog.open()
         },
         Kirigami.Action {
@@ -66,9 +66,13 @@ Kirigami.ScrollablePage {
                 }
             }
             QQC2.Label {
+                objectName: "androidProfileHint"
                 Layout.fillWidth: true
-                visible: page.backend.profiles.length > 0 && page.backend.selectedProfile !== "personal" && !page.backend.listError
-                text: qsTr("View apps in this profile. App management is available in Personal.")
+                visible: page.backend.profiles.length > 0 && !page.backend.listError && !page.backend.loading
+                         && !page.backend.personalActions
+                text: page.backend.packageActions
+                      ? qsTr("Permission and web content settings are available in Personal.")
+                      : qsTr("This profile is paused. Resume it to change its apps.")
                 wrapMode: Text.Wrap
                 font: Kirigami.Theme.smallFont
             }
@@ -90,7 +94,7 @@ Kirigami.ScrollablePage {
             objectName: "androidAppRow"
             required property var modelData
             width: ListView.view.width
-            enabled: page.backend.personalActions
+            enabled: page.backend.packageActions
             onClicked: page.navigation.openApp(modelData.packageName, false)
 
             contentItem: RowLayout {
@@ -111,9 +115,10 @@ Kirigami.ScrollablePage {
                     }
                     QQC2.Label {
                         Layout.fillWidth: true
-                        text: row.modelData.versionName || row.modelData.versionCode
+                        readonly property string sourceText: page.backend.sourceText(row.modelData.source)
+                        text: (row.modelData.versionName || row.modelData.versionCode
                               ? qsTr("Version %1").arg(row.modelData.versionName || row.modelData.versionCode)
-                              : qsTr("Version unknown")
+                              : qsTr("Version unknown")) + (sourceText !== "" ? " · " + sourceText : "")
                         elide: Text.ElideRight
                         font: Kirigami.Theme.smallFont
                         color: Kirigami.Theme.disabledTextColor
@@ -135,8 +140,8 @@ Kirigami.ScrollablePage {
             icon.name: page.backend.listError ? "dialog-error" : "application-vnd.android.package-archive"
             text: page.backend.listError ? qsTr("Could not list your Android apps")
                 : page.query ? qsTr("No apps match") : qsTr("No Android apps yet")
-            explanation: page.backend.listError ? page.backend.listError : page.query || !page.backend.personalActions ? "" : qsTr("Add one from a file.")
-            helpfulAction: page.backend.listError ? refreshAction : page.query || !page.backend.personalActions ? null : addFromFile
+            explanation: page.backend.listError ? page.backend.listError : page.query || !page.backend.packageActions ? "" : qsTr("Add one from a file.")
+            helpfulAction: page.backend.listError ? refreshAction : page.query || !page.backend.packageActions ? null : addFromFile
         }
 
         QQC2.BusyIndicator {

@@ -2,11 +2,13 @@
 #include "backend.h"
 
 #include <QDBusConnection>
+#include <QDBusError>
 #include <QDBusMessage>
+#include <QDBusMetaType>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QDBusUnixFileDescriptor>
 #include <QDir>
-#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -14,13 +16,13 @@
 #include <QJsonObject>
 #include <QLocale>
 #include <QRegularExpression>
-#include <QProcessEnvironment>
 #include <QSet>
 #include <QSaveFile>
 #include <QStandardPaths>
 
 #include <algorithm>
-#include <memory>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace {
@@ -50,13 +52,7 @@ const QStringList builtinWebview = {
 	QStringLiteral("im.vector.app"), QStringLiteral("org.tasks"),
 };
 
-bool ownedRealDir(const QString &path)
-{
-	QFileInfo info(path);
-	return info.exists() && !info.isSymLink() && info.isDir() && info.ownerId() == getuid();
-}
-
-// The Android1 service is the inventory authority. Do not run a CLI fallback.
+// The Android1 service is the inventory and package authority. There is no CLI fallback.
 const QString androidService = QStringLiteral("com.oniimediaworks.rainbow.Android1");
 const QString androidPath = QStringLiteral("/com/oniimediaworks/rainbow/Android1");
 
@@ -84,6 +80,45 @@ QString inventoryError(const QDBusError &error)
 	if (name.endsWith(QStringLiteral(".NoSuchProfile")))
 		return Backend::tr("This profile is no longer available.");
 	return Backend::tr("Could not read the Android service. Try again.");
+}
+
+// The sentence for a service error that means the same thing wherever it comes from;
+// empty when the caller has to say it in its own words.
+QString commonError(const QString &name)
+{
+	const auto is = [&name](const char *suffix) { return name.endsWith(QLatin1String(suffix)); };
+	if (is(".NotAllowed") || is(".AccessDenied"))
+		return Backend::tr("The Android service denied access to these apps.");
+	if (is(".Locked"))
+		return Backend::tr("This profile is locked.");
+	if (is(".Paused"))
+		return Backend::tr("This profile is paused.");
+	if (is(".NoSuchProfile"))
+		return Backend::tr("This profile is no longer available.");
+	if (is(".NoSuchPackage"))
+		return Backend::tr("This app is not installed in this profile.");
+	if (is(".Busy"))
+		return Backend::tr("This app is still running or being changed. Close it and try again.");
+	if (is(".ServiceUnknown") || is(".NoReply") || is(".Disconnected"))
+		return Backend::tr("The Android service did not answer. Try again.");
+	return {};
+}
+
+QString installFailure(const QString &name, const QString &message)
+{
+	const auto is = [&name](const char *suffix) { return name.endsWith(QLatin1String(suffix)); };
+	if (is("SignerMismatch"))
+		return Backend::tr("This file is signed by someone other than whoever signed the installed app, so it can't replace it.");
+	if (is("Downgrade"))
+		return Backend::tr("This is an older version than the installed one, so it can't replace it.");
+	if (is("CannotRun"))
+		return Backend::tr("This app can't run on this device: %1").arg(message);
+	if (is("Invalid") && !message.isEmpty())
+		return Backend::tr("Installing failed: %1").arg(message);
+	const QString common = commonError(name);
+	if (!common.isEmpty())
+		return common;
+	return Backend::tr("Installing failed: %1").arg(message.isEmpty() ? Backend::tr("unknown error") : message);
 }
 
 QVariantList parseProfiles(const QString &json, QString *error)
@@ -117,42 +152,57 @@ QVariantList parseProfiles(const QString &json, QString *error)
 	return result;
 }
 
-QProcessEnvironment personalEnvironment(const QString &base)
+// Opens a regular file for the service to read, never blocking on a pipe or device.
+// Returns -1 for anything else. `st` describes the very file that was opened.
+int openRegular(const QString &path, struct stat *st)
 {
-	auto environment = QProcessEnvironment::systemEnvironment();
-	environment.remove(QStringLiteral("ATL_DATA_ROOT"));
-	environment.insert(QStringLiteral("ANDROID_APP_DATA_DIR"), base);
-	environment.insert(QStringLiteral("ATL_PROFILE"), QStringLiteral("personal"));
-	return environment;
+	const QByteArray name = QFile::encodeName(path);
+	const int fd = ::open(name.constData(), O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY);
+	if (fd < 0)
+		return -1;
+	if (::fstat(fd, st) != 0 || !S_ISREG(st->st_mode)) {
+		::close(fd);
+		return -1;
+	}
+	::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) & ~O_NONBLOCK);
+	return fd;
 }
 
-QString lastLine(const QByteArray &text)
+bool validSha256(const QString &sha)
 {
-	const QStringList lines = QString::fromUtf8(text).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-	return lines.isEmpty() ? QString() : lines.last().trimmed();
+	static const QRegularExpression pattern(QStringLiteral("\\A[0-9a-f]{64}\\z"));
+	return pattern.match(sha).hasMatch();
 }
+
+constexpr int actionTimeoutMs = 30000;
 
 } // namespace
 
 Backend::Backend(QObject *parent)
 	: QObject(parent)
 {
+	// OperationProgress carries a{sv}; make sure a slot can receive it as a QVariantMap.
+	qDBusRegisterMetaType<QVariantMap>();
 	auto bus = QDBusConnection::sessionBus();
 	bus.connect(androidService, androidPath, androidService, QStringLiteral("ProfilesChanged"), this, SLOT(profilesUpdated()));
 	bus.connect(androidService, androidPath, androidService, QStringLiteral("PackagesChanged"), this, SLOT(packagesUpdated(QString)));
+	bus.connect(androidService, androidPath, androidService, QStringLiteral("OperationProgress"), this,
+	            SLOT(operationProgress(QString,QString,double,QVariantMap)));
+	// The service always ends an operation with a receipt; this only guards a service that went away.
+	m_installWatchdog.setSingleShot(true);
+	m_installWatchdog.setInterval(10 * 60 * 1000);
+	connect(&m_installWatchdog, &QTimer::timeout, this, [this] {
+		if (m_install.active)
+			finishInstall(false, tr("The Android service did not report whether the app was installed. Refresh the list to check."));
+	});
 }
 
 void Backend::profilesUpdated() { refresh(); }
 void Backend::packagesUpdated(const QString &profile)
 {
+	// Only a hint to reload. It never decides whether an install worked: that is the receipt.
 	if (profile == m_selectedProfile)
 		refresh();
-}
-
-QString Backend::atlProgram()
-{
-	const QString program = qEnvironmentVariable("ATL_PROGRAM");
-	return program.isEmpty() ? QStringLiteral("android-translation-layer") : program;
 }
 
 QString Backend::dataBase() const
@@ -171,10 +221,6 @@ QString Backend::installedApk(const QString &package) const
 	return personalActions() && validPackage(package)
 	       ? dataBase() + QStringLiteral("/_installed_apks_/") + package + QStringLiteral(".apk") : QString();
 }
-
-QString Backend::dataDir(const QString &package) const { return dataBase() + QLatin1Char('/') + package + QLatin1Char('_'); }
-
-QString Backend::cacheDir(const QString &package) const { return QStringLiteral("/tmp/atl_cache/") + package; }
 
 QString Backend::allowlistPath() const
 {
@@ -219,6 +265,9 @@ QVariantList Backend::parseList(const QByteArray &json, QString *error, bool str
 		app[QStringLiteral("abis")] = o.value(QStringLiteral("abis")).toArray().toVariantList();
 		app[QStringLiteral("runsHereKnown")] = o.value(QStringLiteral("runsHere")).isBool();
 		app[QStringLiteral("runsHere")] = o.value(QStringLiteral("runsHere")).toBool(false);
+		// Only what the package record says. There is no catalog, so no update information.
+		app[QStringLiteral("source")] = o.value(QStringLiteral("source")).toString();
+		app[QStringLiteral("lastUpdateTime")] = o.value(QStringLiteral("lastUpdateTime")).toString();
 		result.append(app);
 	}
 	std::sort(result.begin(), result.end(), [](const QVariant &a, const QVariant &b) {
@@ -229,34 +278,26 @@ QVariantList Backend::parseList(const QByteArray &json, QString *error, bool str
 	return result;
 }
 
-void Backend::run(const QStringList &args, std::function<void(int, const QByteArray &, const QByteArray &)> done)
+void Backend::callService(const QString &method, const QVariantList &args, int timeoutMs,
+                          std::function<void(const QDBusMessage &)> done)
 {
-	auto *process = new QProcess(this);
-	auto finished = std::make_shared<bool>(false);
-	connect(process, &QProcess::finished, this, [process, done, finished](int code, QProcess::ExitStatus status) {
-		if (*finished)
-			return;
-		*finished = true;
-		done(status == QProcess::NormalExit ? code : -1, process->readAllStandardOutput(), process->readAllStandardError());
-		process->deleteLater();
+	auto message = QDBusMessage::createMethodCall(androidService, androidPath, androidService, method);
+	message.setArguments(args);
+	auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(message, timeoutMs), this);
+	connect(watcher, &QDBusPendingCallWatcher::finished, this, [watcher, done = std::move(done)]() {
+		const QDBusMessage reply = watcher->reply();
+		watcher->deleteLater();
+		done(reply);
 	});
-	connect(process, &QProcess::errorOccurred, this, [process, done, finished](QProcess::ProcessError error) {
-		if (error != QProcess::FailedToStart || *finished)
-			return;
-		*finished = true;
-		done(-1, QByteArray(), QByteArrayLiteral("Android Translation Layer is not installed."));
-		process->deleteLater();
-	});
-	process->setProcessEnvironment(personalEnvironment(dataBase()));
-	process->start(atlProgram(), args);
 }
 
-void Backend::finishInventory(quint64 generation, QVariantList apps, const QString &error, bool personal)
+void Backend::finishInventory(quint64 generation, QVariantList apps, const QString &error, bool packages, bool personal)
 {
 	if (generation != m_generation)
 		return;
 	m_apps = error.isEmpty() ? std::move(apps) : QVariantList{};
 	m_listError = error;
+	m_packageActions = packages && error.isEmpty();
 	m_personalActions = personal && error.isEmpty();
 	m_loading = false;
 	emit appsChanged();
@@ -269,7 +310,9 @@ void Backend::refresh()
 	const QString selected = m_selectedProfile;
 	m_apps.clear();
 	m_listError.clear();
-	m_verdicts.clear();
+	// Nothing checked before a refresh may be accepted after it.
+	m_inspections.clear();
+	m_packageActions = false;
 	m_personalActions = false;
 	m_loading = true;
 	emit appsChanged();
@@ -283,7 +326,7 @@ void Backend::refresh()
 		if (generation != m_generation)
 			return;
 		if (reply.isError() || !error.isEmpty()) {
-			finishInventory(generation, {}, reply.isError() ? inventoryError(reply.error()) : error, false);
+			finishInventory(generation, {}, reply.isError() ? inventoryError(reply.error()) : error, false, false);
 			return;
 		}
 		QVariantMap profile;
@@ -295,22 +338,24 @@ void Backend::refresh()
 			}
 		}
 		if (profile.isEmpty()) {
-			finishInventory(generation, {}, tr("This profile is no longer available."), false);
+			finishInventory(generation, {}, tr("This profile is no longer available."), false, false);
 			return;
 		}
 		const QString state = profile.value(QStringLiteral("state")).toString();
 		if (state == QStringLiteral("locked")) {
-			finishInventory(generation, {}, tr("This profile is locked."), false);
+			finishInventory(generation, {}, tr("This profile is locked."), false, false);
 			return;
 		}
-		const bool personal = selected == QStringLiteral("personal") && state == QStringLiteral("active");
+		// Packages may be changed only in an unlocked, active profile (paused ones are listed only).
+		const bool active = state == QStringLiteral("active");
+		const bool personal = active && selected == QStringLiteral("personal");
 		callInventory(this, QStringLiteral("ListPackages"), {selected},
-		              [this, generation, personal](const QDBusPendingReply<QString> &packages) {
+		              [this, generation, active, personal](const QDBusPendingReply<QString> &packages) {
 			if (generation != m_generation)
 				return;
 			QString error;
 			auto apps = packages.isError() ? QVariantList() : parseList(packages.value().toUtf8(), &error, true);
-			finishInventory(generation, apps, packages.isError() ? inventoryError(packages.error()) : error, personal);
+			finishInventory(generation, apps, packages.isError() ? inventoryError(packages.error()) : error, active, personal);
 		});
 	});
 }
@@ -323,87 +368,286 @@ void Backend::selectProfile(const QString &profile)
 		if (m_selectedProfile == profile)
 			return;
 		m_selectedProfile = profile;
+		m_inspections.clear();
 		refresh();
 		emit profilesChanged();
 		return;
 	}
 }
 
+bool Backend::hasApp(const QString &package) const
+{
+	for (const QVariant &item : m_apps)
+		if (item.toMap().value(QStringLiteral("packageName")).toString() == package)
+			return true;
+	return false;
+}
+
 void Backend::inspect(const QString &path)
 {
-	if (!personalActions()) {
-		emit inspectFailed(path, tr("App management is available only in the Personal profile."));
+	m_inspections.remove(path);
+	if (!m_packageActions) {
+		emit inspectFailed(path, tr("Apps can't be changed in this profile right now."));
 		return;
 	}
+	struct stat st {};
+	const int fd = openRegular(path, &st);
+	if (fd < 0) {
+		emit inspectFailed(path, tr("Could not read this file: %1").arg(tr("it can't be opened")));
+		return;
+	}
+	// The inspection is valid for this profile, this file and these bytes only.
+	Inspection pin;
+	pin.profile = m_selectedProfile;
+	pin.device = qint64(st.st_dev);
+	pin.inode = qint64(st.st_ino);
+	pin.size = qint64(st.st_size);
+	pin.mtimeSec = qint64(st.st_mtim.tv_sec);
+	pin.mtimeNsec = qint64(st.st_mtim.tv_nsec);
 	const quint64 generation = m_generation;
-	run({QStringLiteral("--inspect"), path}, [this, path, generation](int code, const QByteArray &out, const QByteArray &err) {
-		if (generation != m_generation || !personalActions())
-			return;
-		const QJsonDocument doc = QJsonDocument::fromJson(out);
-		if (code != 0 || !doc.isObject()) {
-			const QString detail = lastLine(err);
-			m_verdicts.remove(path);
-			emit inspectFailed(path, detail.contains(QStringLiteral("Not an Android app"))
-			                             ? tr("This file is not an Android app.")
-			                             : tr("Could not read this file: %1").arg(detail.isEmpty() ? tr("unknown error") : detail));
+	const QDBusUnixFileDescriptor descriptor(fd); // the bus library keeps its own copy
+	::close(fd);
+	callService(QStringLiteral("Inspect"), {pin.profile, QVariant::fromValue(descriptor)}, 120000,
+	            [this, path, pin, generation](const QDBusMessage &reply) mutable {
+		if (generation != m_generation || m_selectedProfile != pin.profile || !m_packageActions) {
+			emit inspectFailed(path, tr("The apps changed while this file was being checked. Choose it again."));
 			return;
 		}
+		if (reply.type() == QDBusMessage::ErrorMessage) {
+			const QString common = commonError(reply.errorName());
+			if (!common.isEmpty())
+				emit inspectFailed(path, common);
+			else if (reply.errorName().endsWith(QStringLiteral(".Invalid")))
+				emit inspectFailed(path, tr("This file is not an Android app."));
+			else
+				emit inspectFailed(path, tr("Could not read this file: %1")
+				                             .arg(reply.errorMessage().isEmpty() ? tr("unknown error") : reply.errorMessage()));
+			return;
+		}
+		const QJsonDocument doc = QJsonDocument::fromJson(reply.arguments().value(0).toString().toUtf8());
 		const QVariantMap info = doc.object().toVariantMap();
-		m_verdicts.insert(path, info.value(QStringLiteral("verdict")).toString());
+		const QString package = info.value(QStringLiteral("packageName")).toString();
+		const QString sha = info.value(QStringLiteral("apkSha256")).toString();
+		if (!doc.isObject() || !validPackage(package) || !validSha256(sha)
+		    || info.value(QStringLiteral("profile")).toString() != pin.profile) {
+			emit inspectFailed(path, tr("The Android service returned an invalid answer for this file."));
+			return;
+		}
+		pin.package = package;
+		pin.sha256 = sha;
+		pin.verdict = info.value(QStringLiteral("verdict")).toString();
+		m_inspections.insert(path, pin);
 		emit inspected(path, info);
 	});
 }
 
 void Backend::install(const QString &path)
 {
-	if (!personalActions()) {
-		emit installFinished(path, false, tr("App management is available only in the Personal profile."));
-		return;
-	}
-	// Only a file that was inspected here, with a verdict that allows it (tracker #1011,
-	// decision 5): never over a different signer, never an older version.
-	const QString verdict = m_verdicts.value(path);
+	const auto fail = [this, &path](const QString &message) { emit installFinished(path, false, message); };
+	if (!m_packageActions)
+		return fail(tr("Apps can't be changed in this profile right now."));
+	if (m_install.active)
+		return fail(tr("Another install is still running."));
+	// Only a file that was inspected here, for this profile, with a verdict that allows it
+	// (tracker #1011, decision 5): never over a different signer, never an older version.
+	// An inspection is used once; selecting a profile or refreshing discards it.
+	const auto found = m_inspections.constFind(path);
+	if (found == m_inspections.constEnd())
+		return fail(tr("This file was not checked for this profile. Choose it again."));
+	const Inspection pin = found.value();
+	m_inspections.remove(path);
 	static const QStringList allowed = {QStringLiteral("install"), QStringLiteral("update"), QStringLiteral("reinstall")};
-	if (!allowed.contains(verdict)) {
-		emit installFinished(path, false, tr("This file can't be installed."));
+	if (!allowed.contains(pin.verdict))
+		return fail(tr("This file can't be installed."));
+	if (pin.profile != m_selectedProfile)
+		return fail(tr("The selected profile changed. Choose the file again."));
+	// The file must still be the one that was checked; the service then compares the bytes.
+	struct stat st {};
+	const int fd = openRegular(path, &st);
+	if (fd < 0 || qint64(st.st_dev) != pin.device || qint64(st.st_ino) != pin.inode || qint64(st.st_size) != pin.size
+	    || qint64(st.st_mtim.tv_sec) != pin.mtimeSec || qint64(st.st_mtim.tv_nsec) != pin.mtimeNsec) {
+		if (fd >= 0)
+			::close(fd);
+		return fail(tr("The file changed after it was checked. Choose it again."));
+	}
+	const QDBusUnixFileDescriptor descriptor(fd);
+	::close(fd);
+
+	m_install.active = true;
+	m_install.path = path;
+	m_install.profile = pin.profile;
+	m_install.package = pin.package;
+	m_install.operation.clear();
+	m_earlyReceipts.clear();
+	QVariantMap options;
+	options.insert(QStringLiteral("source"), QStringLiteral("file"));
+	options.insert(QStringLiteral("confirmed"), true);
+	options.insert(QStringLiteral("expectedSha256"), pin.sha256);
+	callService(QStringLiteral("Install"), {pin.profile, QVariant::fromValue(descriptor), options}, 60000,
+	            [this](const QDBusMessage &reply) {
+		if (!m_install.active)
+			return;
+		if (reply.type() == QDBusMessage::ErrorMessage) {
+			finishInstall(false, installFailure(reply.errorName(), reply.errorMessage()));
+			return;
+		}
+		const QString operation = reply.arguments().value(0).toString();
+		if (operation.isEmpty()) {
+			finishInstall(false, tr("The Android service did not start the install."));
+			return;
+		}
+		m_install.operation = operation;
+		// A quick operation can end before its id reached us.
+		const auto early = m_earlyReceipts.constFind(operation);
+		if (early != m_earlyReceipts.constEnd()) {
+			const Receipt receipt = early.value();
+			completeInstall(receipt.state, receipt.details);
+			return;
+		}
+		m_earlyReceipts.clear();
+		m_installWatchdog.start();
+	});
+}
+
+void Backend::operationProgress(const QString &operation, const QString &state, double, const QVariantMap &details)
+{
+	if (!m_install.active)
+		return;
+	if (state != QStringLiteral("done") && state != QStringLiteral("failed") && state != QStringLiteral("cancelled"))
+		return;
+	if (m_install.operation.isEmpty()) {
+		// The reply that names our operation has not arrived; keep every ending seen meanwhile.
+		if (m_earlyReceipts.size() < 64)
+			m_earlyReceipts.insert(operation, Receipt{state, details});
 		return;
 	}
-	m_verdicts.remove(path);
-	run({QStringLiteral("--install"), QStringLiteral("--no-portal"), path},
-	    [this, path](int code, const QByteArray &, const QByteArray &err) {
-		    emit installFinished(path, code == 0, code == 0 ? QString() : tr("Installing failed: %1").arg(lastLine(err)));
-		    refresh();
-	    });
+	if (operation == m_install.operation)
+		completeInstall(state, details);
+}
+
+void Backend::completeInstall(const QString &state, const QVariantMap &details)
+{
+	if (state == QStringLiteral("done")) {
+		// Success is the service's own receipt, and for exactly the app that was checked.
+		if (details.value(QStringLiteral("package")).toString() == m_install.package)
+			finishInstall(true, QString());
+		else
+			finishInstall(false, tr("The Android service did not confirm that the app was installed."));
+	} else if (state == QStringLiteral("cancelled")) {
+		finishInstall(false, tr("Installing was cancelled."));
+	} else {
+		finishInstall(false, installFailure(details.value(QStringLiteral("error")).toString(),
+		                                    details.value(QStringLiteral("message")).toString()));
+	}
+}
+
+void Backend::finishInstall(bool ok, const QString &message)
+{
+	const QString path = m_install.path;
+	m_install = PendingInstall();
+	m_earlyReceipts.clear();
+	m_installWatchdog.stop();
+	emit installFinished(path, ok, message);
+	refresh();
 }
 
 void Backend::uninstall(const QString &package, bool deleteData)
 {
-	if (!personalActions()) {
-		emit uninstallFinished(package, false, tr("App management is available only in the Personal profile."));
+	if (!m_packageActions) {
+		emit uninstallFinished(package, false, tr("Apps can't be changed in this profile right now."));
 		return;
 	}
-	if (!validPackage(package)) {
+	if (!validPackage(package) || !hasApp(package)) {
 		emit uninstallFinished(package, false, tr("Not an installed app."));
 		return;
 	}
-	QStringList args = {QStringLiteral("--uninstall"), package};
-	if (!deleteData)
-		args << QStringLiteral("--keep-data");
-	run(args, [this, package](int code, const QByteArray &, const QByteArray &err) {
-		emit uninstallFinished(package, code == 0, code == 0 ? QString() : tr("Removing failed: %1").arg(lastLine(err)));
+	const QString profile = m_selectedProfile;
+	callService(QStringLiteral("Uninstall"), {profile, package, !deleteData}, 60000,
+	            [this, profile, package](const QDBusMessage &reply) {
+		const bool ok = reply.type() != QDBusMessage::ErrorMessage;
+		if (profile == m_selectedProfile) {
+			const QString common = ok ? QString() : commonError(reply.errorName());
+			emit uninstallFinished(package, ok,
+			                       ok ? QString()
+			                          : !common.isEmpty() ? common
+			                                              : tr("Removing failed: %1").arg(reply.errorMessage().isEmpty()
+			                                                                                  ? tr("unknown error") : reply.errorMessage()));
+		}
 		refresh();
 	});
 }
 
+bool Backend::requestAction(const QString &method, const QString &action, const QString &package,
+                            const QVariantList &args, int timeoutMs)
+{
+	const QString profile = m_selectedProfile;
+	callService(method, args, timeoutMs, [this, profile, action, package](const QDBusMessage &reply) {
+		if (profile != m_selectedProfile)
+			return; // answered for a profile that is no longer the one on screen
+		const bool ok = reply.type() != QDBusMessage::ErrorMessage;
+		QString message;
+		if (!ok) {
+			message = commonError(reply.errorName());
+			if (message.isEmpty())
+				message = action == QStringLiteral("launch") ? tr("Could not start the app.")
+				          : action == QStringLiteral("clear-cache") ? tr("Could not clear the cache.")
+				                                                    : tr("Could not delete the data.");
+		}
+		emit actionFinished(package, action, ok, message);
+	});
+	return true;
+}
+
 bool Backend::launch(const QString &package)
 {
-	if (!personalActions() || !validPackage(package) || !QFileInfo::exists(installedApk(package)))
+	if (!m_packageActions || !validPackage(package))
 		return false;
-	QProcess process;
-	process.setProgram(atlProgram());
-	process.setArguments({QStringLiteral("--gapplication-app-id"), package, installedApk(package)});
-	process.setProcessEnvironment(personalEnvironment(dataBase()));
-	return process.startDetached();
+	return requestAction(QStringLiteral("Launch"), QStringLiteral("launch"), package,
+	                     {m_selectedProfile, package, QString()}, actionTimeoutMs);
+}
+
+bool Backend::clearCache(const QString &package, bool confirmed)
+{
+	if (!confirmed || !m_packageActions || !validPackage(package) || !hasApp(package))
+		return false;
+	return requestAction(QStringLiteral("ClearCache"), QStringLiteral("clear-cache"), package,
+	                     {m_selectedProfile, package}, actionTimeoutMs);
+}
+
+bool Backend::clearData(const QString &package, bool confirmed)
+{
+	if (!confirmed || !m_packageActions || !validPackage(package) || !hasApp(package))
+		return false;
+	// The service stops the app and waits for it before it deletes anything.
+	return requestAction(QStringLiteral("ClearData"), QStringLiteral("clear-data"), package,
+	                     {m_selectedProfile, package}, actionTimeoutMs);
+}
+
+void Backend::loadStorage(const QString &package)
+{
+	if (!m_packageActions || !validPackage(package)) {
+		emit storageLoaded(package, {});
+		return;
+	}
+	const QString profile = m_selectedProfile;
+	callService(QStringLiteral("GetStorage"), {profile, package}, actionTimeoutMs,
+	            [this, profile, package](const QDBusMessage &reply) {
+		if (profile != m_selectedProfile)
+			return;
+		QVariantMap sizes;
+		if (reply.type() != QDBusMessage::ErrorMessage) {
+			const QJsonObject o = QJsonDocument::fromJson(reply.arguments().value(0).toString().toUtf8()).object();
+			for (const char *key : {"app", "data", "cache"}) {
+				const QJsonValue value = o.value(QLatin1String(key));
+				if (!value.isDouble() || value.toDouble() < 0) {
+					sizes.clear();
+					break;
+				}
+				sizes.insert(QLatin1String(key), qint64(value.toDouble()));
+			}
+		}
+		emit storageLoaded(package, sizes);
+	});
 }
 
 QString Backend::iconFor(const QString &package) const
@@ -417,67 +661,6 @@ QString Backend::iconFor(const QString &package) const
 			return QUrl::fromLocalFile(path).toString();
 	}
 	return {};
-}
-
-qint64 Backend::treeSize(const QString &path)
-{
-	QFileInfo root(path);
-	if (!root.exists() || root.isSymLink())
-		return 0;
-	qint64 total = 0;
-	QDirIterator it(path, QDir::Files | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
-	while (it.hasNext()) {
-		it.next();
-		if (!it.fileInfo().isSymLink())
-			total += it.fileInfo().size();
-	}
-	return total;
-}
-
-QVariantMap Backend::storage(const QString &package) const
-{
-	if (!personalActions() || !validPackage(package))
-		return {};
-	return {
-		{QStringLiteral("app"), QFileInfo(installedApk(package)).size() + treeSize(dataDir(package) + QStringLiteral("/lib"))},
-		{QStringLiteral("data"), treeSize(dataDir(package)) - treeSize(dataDir(package) + QStringLiteral("/lib"))},
-		{QStringLiteral("cache"), treeSize(cacheDir(package))},
-	};
-}
-
-bool Backend::emptyTree(const QString &path, const QStringList &keep)
-{
-	if (!QFileInfo::exists(path))
-		return true;
-	if (!ownedRealDir(path))
-		return false;
-	bool ok = true;
-	const QFileInfoList entries = QDir(path).entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
-	for (const QFileInfo &entry : entries) {
-		if (keep.contains(entry.fileName()))
-			continue;
-		// Never follow a link: remove the link itself.
-		if (entry.isSymLink() || !entry.isDir())
-			ok = QFile::remove(entry.absoluteFilePath()) && ok;
-		else
-			ok = QDir(entry.absoluteFilePath()).removeRecursively() && ok;
-	}
-	return ok;
-}
-
-bool Backend::clearCache(const QString &package)
-{
-	// /tmp is shared, so both levels must be real directories that belong to this user.
-	if (!personalActions() || !validPackage(package) || (QFileInfo::exists(QStringLiteral("/tmp/atl_cache")) && !ownedRealDir(QStringLiteral("/tmp/atl_cache"))))
-		return false;
-	return emptyTree(cacheDir(package), {});
-}
-
-bool Backend::clearData(const QString &package)
-{
-	// Everything but the native libraries extracted from the APK (doc/PackageState.md).
-	return personalActions() && validPackage(package) && (!QFileInfo::exists(dataBase()) || ownedRealDir(dataBase())) &&
-	       emptyTree(dataDir(package), {QStringLiteral("lib")});
 }
 
 bool Backend::registryUsable() const
@@ -618,4 +801,25 @@ QString Backend::formatSize(qint64 bytes) const
 QString Backend::urlToPath(const QUrl &url) const
 {
 	return url.isLocalFile() ? url.toLocalFile() : url.toString();
+}
+
+QString Backend::sourceText(const QString &source) const
+{
+	if (source == QStringLiteral("file"))
+		return tr("Installed from a file");
+	if (source == QStringLiteral("link"))
+		return tr("Installed from a link");
+	if (source.startsWith(QStringLiteral("catalog:")))
+		return tr("Installed from the catalog %1").arg(source.mid(8));
+	if (source.startsWith(QStringLiteral("app:")))
+		return tr("Installed by %1").arg(source.mid(4));
+	return {};
+}
+
+QString Backend::profileName(const QString &profile) const
+{
+	for (const QVariant &item : m_profiles)
+		if (item.toMap().value(QStringLiteral("id")).toString() == profile)
+			return item.toMap().value(QStringLiteral("name")).toString();
+	return profile;
 }

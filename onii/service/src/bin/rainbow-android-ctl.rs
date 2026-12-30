@@ -23,7 +23,8 @@ Profiles:
 Packages (PROFILE is a profile id, personal for the default one):
   packages PROFILE
   inspect PROFILE FILE.apk
-  install PROFILE FILE.apk [--source SOURCE]
+  install PROFILE FILE.apk [--source SOURCE] [--expect-sha256 HEX]
+  storage PROFILE PACKAGE
   install-existing PROFILE FROM_PROFILE PACKAGE
   uninstall PROFILE PACKAGE [--keep-data]
   launch PROFILE PACKAGE [URI]
@@ -147,7 +148,7 @@ fn open(path: &str) -> Result<File, String> {
 
 fn run(args: &[String]) -> Result<(), String> {
     let cmd = args.first().map(String::as_str).ok_or_else(|| USAGE.to_string())?;
-    let (pos, opt) = flags(&args[1..], &["id", "color", "security", "name", "source"])?;
+    let (pos, opt) = flags(&args[1..], &["id", "color", "security", "name", "source", "expect-sha256"])?;
     let arg = |i: usize| pos.get(i).cloned().ok_or_else(|| USAGE.to_string());
     let ctl = Ctl::new().map_err(|e| e.to_string())?;
     let e = |err: zbus::Error| err.to_string();
@@ -197,9 +198,13 @@ fn run(args: &[String]) -> Result<(), String> {
             let mut o = Dict::new();
             o.insert("source".into(), ov(opt.get("source").map(String::as_str).unwrap_or("file")));
             o.insert("confirmed".into(), ov(true));
+            if let Some(sha) = opt.get("expect-sha256") {
+                o.insert("expectedSha256".into(), ov(sha.as_str()));
+            }
             let d = ctl.operation("Install", &(arg(0)?, Fd::from(&file), o))?;
             println!("{}", details_json(&d));
         }
+        "storage" => ctl.print_json("GetStorage", &(arg(0)?, arg(1)?)).map_err(e)?,
         "install-existing" => {
             let d = ctl.operation("InstallExisting", &(arg(0)?, arg(1)?, arg(2)?))?;
             println!("{}", details_json(&d));

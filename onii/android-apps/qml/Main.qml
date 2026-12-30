@@ -19,7 +19,8 @@ Kirigami.ApplicationWindow {
     pageStack.initialPage: AppListPage { backend: Atl; navigation: routes }
     pageStack.columnView.columnResizeMode: pageStack.wideMode ? Kirigami.ColumnView.FixedColumns : Kirigami.ColumnView.SingleColumn
 
-    // Installation/uninstall remain personal; app info can select an exact profile.
+    // A file or an uninstall request goes to the selected profile (Personal at start) once it
+    // is active and unlocked; --app can select an exact profile first.
     property bool startHandled: false
     Connections {
         target: Atl
@@ -35,7 +36,7 @@ Kirigami.ApplicationWindow {
             routes.beginAppLink(startProfile, startApp)
             return
         }
-        if (!Atl.personalActions)
+        if (!Atl.packageActions)
             return
         startHandled = true
         if (startFile)

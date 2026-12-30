@@ -164,6 +164,18 @@ impl Launcher {
         }
     }
 
+    /// Waits up to `timeout` for one app's processes to end. False when it is still running.
+    pub fn wait_app_idle(&self, profile: &str, package: &str, timeout: std::time::Duration) -> bool {
+        let end = std::time::Instant::now() + timeout;
+        while self.is_running(profile, package) {
+            if std::time::Instant::now() >= end {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        true
+    }
+
     /// Waits up to `timeout` for every app in the profile to end.
     pub fn wait_profile_idle(&self, profile: &str, timeout: std::time::Duration) -> bool {
         let end = std::time::Instant::now() + timeout;
