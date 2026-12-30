@@ -502,6 +502,24 @@ class Run:
                      f"alive={alive} windows={app_ids} problem={problem} qml: {' | '.join(qml_errors[:3])[:200]} {self.tail(text)}",
                      screen)
 
+    def t4_package_installer(self):
+        """Run the actual Android PackageInstaller API in ATL, outside any trusted app scope.
+        The native service must refuse and the actual Java terminal status must arrive.
+        The separate native service fixture exercises admitted, confirmed install/update.
+        """
+        apk = f'{self.fixtures_dir}/package-installer.apk'
+        seen = self.launch('package-installer', apk, 'org.atl.fixtures.packageinstaller.InstallerFixture',
+                           90, until='ATL_PKGINSTALLER_COMPLETE')
+        markers = ('CAN_REQUEST_false', 'INSTALLER_null', 'INHERIT_REJECTED', 'SESSION_LISTED',
+                   'OFFSET_WRITE_OK', 'SPLIT_REJECTED', 'ABANDON_OK', 'STATUS_SESSION_MATCHES',
+                   'STATUS_TERMINAL_2', 'COMPLETE')
+        missing = [m for m in markers if 'ATL_PKGINSTALLER_' + m not in seen['log']]
+        bad = ('UNEXPECTEDLY', 'STATUS_NOT_TERMINAL_', 'STATUS_NEVER_DELIVERED', 'ATL_PKGINSTALLER_FAILED')
+        ok = not missing and not any(m in seen['log'] for m in bad)
+        self.row('t4.package_installer', 'pass' if ok else 'fail',
+                 'real APK session and refusal status callback passed' if ok else
+                 f'missing markers {missing}: {self.tail(seen["log"])}', seen['screen'])
+
     def t1_uninstall(self):
         installed = f'{self.data}/_installed_apks_/{PROBE_PKG}.apk'
         data = f'{self.data}/{PROBE_PKG}_'
@@ -604,7 +622,7 @@ def main():
     run.start_sway()
     try:
         for step in (lambda: run.t1_install(fixtures), lambda: run.t1_inspect(fixtures), run.t2_probe, run.t2_permission_prompt,
-                     run.t1_bundle, run.t1_profiles, run.t1_menu_entry, run.t4_manager, run.t1_uninstall, lambda: run.t3_apps(fixtures)):
+                     run.t1_bundle, run.t1_profiles, run.t1_menu_entry, run.t4_manager, run.t4_package_installer, run.t1_uninstall, lambda: run.t3_apps(fixtures)):
             try:
                 step()
             except Exception as e:

@@ -36,9 +36,10 @@ the first-build plan in its comments.
   service then requires an installed app in an active profile, and stops and waits for the
   app before it deletes anything but `lib/`.
 - Limits of what is real today: files are the only install source (there is no store, catalog,
-  download, provider or update check, so the window never says an update is available); the
-  installer behind ATL's Android `PackageInstaller` is a stub and the intent broker is empty, so
-  apps cannot install or hand off to other apps; "Open" for a non-Personal profile needs an ATL
+  download, provider or update check, so the window never says an update is available); ATL's
+  Android `PackageInstaller` installs one APK per session through the service's `atl.install`
+  request (see `--confirm-install` below), and the intent broker is empty, so apps cannot hand
+  off to other apps; "Open" for a non-Personal profile needs an ATL
   with `--profile` (without it the service keeps data apart with a profile data base) and an
   install there can finish without a menu entry (`menuEntry: false` in the receipt); sizes are
   APK + `lib/`, data, and `/tmp/atl_cache/<app id>`, nothing else; permission and web content
@@ -48,6 +49,13 @@ the first-build plan in its comments.
   `~/.config/atl/webview-allowlist`.
 - `rainbow-android-apps` opens the list; `rainbow-android-apps FILE.apk` opens the install
   confirm; `--app PACKAGE` opens an app's page; `--uninstall PACKAGE` asks to remove it.
+- `rainbow-android-apps --confirm-install` is the question the runtime service asks before it
+  installs an APK an Android app requested (`doc/RuntimeService.md`, `atl.install`). It takes
+  no other argument; the service writes the metadata it reviewed as JSON on standard input.
+  It shows a native dialog whose default and Escape answer are Cancel, prints `allow` (exit 0)
+  or `cancelled` (exit 10), and exits 11 for input it does not accept and 12 when there is no
+  display. `tests/confirm_test.cpp` shows the real dialog on Qt's offscreen platform and
+  answers it, and runs the built program for its input and display checks.
 - Tests use a fresh private D-Bus session, with a synthetic Android1 service
   (`tests/inventory_fixture.h`) and no service activation; there is no ATL command to fake.
   The service's own session-bus test (`onii/service/tests/dbus_session.rs`) covers storage,

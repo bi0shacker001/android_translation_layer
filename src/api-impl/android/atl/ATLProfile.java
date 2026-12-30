@@ -156,6 +156,52 @@ public final class ATLProfile {
 		}
 	}
 
+	/** The runtime service's answer to an install request (doc/RuntimeService.md, {@code atl.install}). */
+	public static final class InstallResult {
+		/** "allow" (installed), "cancelled" (the person said no) or "deny". */
+		public final String decision;
+		/** With "deny": the service's error name (SignerMismatch, Downgrade, CannotRun, Invalid, NotAllowed, ...). */
+		public final String error;
+		public final String message;
+		/** With "allow": the package that is now installed. */
+		public final String packageName;
+
+		InstallResult(String decision, String error, String message, String packageName) {
+			this.decision = decision;
+			this.error = error;
+			this.message = message;
+			this.packageName = packageName;
+		}
+	}
+
+	/**
+	 * Asks the runtime service to install the APK at {@code path} into this process's own profile
+	 * after the person confirmed it in the host's native dialog. The service decides who the caller
+	 * is from the scope it started this process in; only the file and an optional package name are
+	 * sent. Blocks until the install ended or was refused, so never call it on the UI thread.
+	 * Without the native bridge or the service the answer is a "deny" that says so.
+	 */
+	public static InstallResult requestInstall(String path, String expectedPackage) {
+		try {
+			String[] r = nativeInstall(id(), path, expectedPackage);
+			if (r != null && r.length == 4 && r[0] != null)
+				return new InstallResult(r[0], r[1], r[2], r[3]);
+		} catch (Throwable t) {
+			Slog.w(TAG, "install request refused: " + t);
+			return new InstallResult("deny", "Unavailable", "The host install service is not available to this app", null);
+		}
+		return new InstallResult("deny", "Failed", "The host install service gave no answer", null);
+	}
+
+	/** Whether this exact running app has a native installation request route. */
+	public static boolean installServiceAvailable() {
+		try {
+			return nativeServiceAvailable();
+		} catch (Throwable t) {
+			return false;
+		}
+	}
+
 	private static Record personalDefaults() {
 		return new Record(PERSONAL, UserHandle.USER_OWNER, "Personal", PERSONAL, null, "active");
 	}
@@ -207,6 +253,10 @@ public final class ATLProfile {
 		return new Record(id, userId, name == null || name.isEmpty() ? id : name,
 		                  kind == null ? (PERSONAL.equals(id) ? PERSONAL : "custom") : kind, color, state);
 	}
+
+	private static native String[] nativeInstall(String targetProfile, String apkPath, String expectedPackage);
+
+	private static native boolean nativeServiceAvailable();
 
 	private static native String nativeRequest(String service, String targetProfile, String targetPackage, boolean host,
 	                                           String[] keys, String[] values);

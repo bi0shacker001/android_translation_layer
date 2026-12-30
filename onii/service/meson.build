@@ -21,6 +21,8 @@ callers = ':'.join([
 cargo_env = environment({
   'RAINBOW_ANDROID_ATL_DEFAULT': get_option('atl_command'),
   'RAINBOW_ANDROID_ALLOWED_CALLERS': callers,
+  # The native install question for atl.install (`rainbow-android-apps --confirm-install`).
+  'RAINBOW_ANDROID_APPS_DEFAULT': bindir / 'rainbow-android-apps',
 })
 target_dir = meson.current_build_dir() / 'cargo'
 

@@ -11,8 +11,10 @@ res = qt6.compile_resources(sources: 'resources.qrc')
 
 backend = static_library('backend', 'src/backend.cpp', moc, dependencies: qt_dep)
 
-executable('rainbow-android-apps', 'src/main.cpp', res,
-  link_with: backend, dependencies: qt_dep, install: true)
+confirm = static_library('confirm', 'src/confirm.cpp', dependencies: qt_dep)
+
+apps_exe = executable('rainbow-android-apps', 'src/main.cpp', res,
+  link_with: [backend, confirm], dependencies: qt_dep, install: true)
 
 install_data('com.oniimediaworks.rainbow.AndroidApps.desktop',
   install_dir: get_option('datadir') / 'applications')
@@ -25,3 +27,12 @@ backend_test = executable('backend_test', 'tests/backend_test.cpp', test_moc,
 dbus_run_session = find_program('dbus-run-session')
 private_bus = meson.current_source_dir() / 'tests/private-session.conf'
 test('backend', dbus_run_session, args: ['--config-file=' + private_bus, '--', backend_test], env: ['QT_QPA_PLATFORM=offscreen'])
+
+# The install question the runtime service asks for `atl.install`: the real dialog on Qt's
+# offscreen platform, and the real executable's input and display checks.
+confirm_moc = qt6.compile_moc(sources: 'tests/confirm_test.cpp', dependencies: dependency('qt6', modules: ['Core', 'Test']))
+confirm_test = executable('confirm_test', 'tests/confirm_test.cpp', confirm_moc,
+  include_directories: 'src', link_with: confirm,
+  dependencies: [qt_dep, dependency('qt6', modules: ['Test'])])
+test('confirm', confirm_test, depends: apps_exe,
+  env: ['QT_QPA_PLATFORM=offscreen', 'ATL_APPS_EXECUTABLE=' + apps_exe.full_path()])

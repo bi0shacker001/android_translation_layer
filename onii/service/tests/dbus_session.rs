@@ -47,6 +47,22 @@ case " $* " in *" --install "*) exit 0 ;; esac
 exec sleep 120
 "#;
 
+/// Stand-in for `rainbow-android-apps --confirm-install`: logs what the service wrote to its
+/// standard input, then answers as `confirm-mode` says. (The real dialog is tested in
+/// onii/android-apps/tests/confirm_test.cpp.) `tamper` swaps the file the service holds for the
+/// approved one, as an attacker with the person's own account could, before answering "allow".
+const FAKE_CONFIRM: &str = r#"#!/bin/sh
+test "$#" = 1 && test "$1" = --confirm-install || exit 5
+cat >> "$FAKE_CONFIRM_LOG"; echo >> "$FAKE_CONFIRM_LOG"
+case "$(cat "$FAKE_CONFIRM_MODE")" in
+allow) echo allow ;;
+cancel) echo cancelled; exit 10 ;;
+nodisplay) echo "no display" >&2; exit 12 ;;
+tamper) for f in "$ANDROID_APP_DATA_DIR"/_apks_/.incoming*; do echo '{"tampered":true}' > "$f"; done; echo allow ;;
+*) exit 1 ;;
+esac
+"#;
+
 impl Session {
     fn start(name: &str) -> Session {
         let root = std::env::temp_dir().join(format!("rainbow-android-it-{name}-{}", std::process::id()));
@@ -57,6 +73,9 @@ impl Session {
         let atl = root.join("bin/fake-atl");
         fs::write(&atl, FAKE_ATL).unwrap();
         fs::set_permissions(&atl, fs::Permissions::from_mode(0o755)).unwrap();
+        let confirm = root.join("bin/fake-confirm");
+        fs::write(&confirm, FAKE_CONFIRM).unwrap();
+        fs::set_permissions(&confirm, fs::Permissions::from_mode(0o755)).unwrap();
         let mut bus = Command::new("dbus-daemon")
             .args(["--session", "--nofork", "--nopidfile", "--print-address=1"])
             .stdout(Stdio::piped())
@@ -87,6 +106,11 @@ impl Session {
             .env("RAINBOW_ANDROID_ATL", self.root.join("bin/fake-atl"))
             .env("FAKE_ATL_LOG", self.root.join("atl.log"))
             .env("RAINBOW_ANDROID_TEST_ANY_CALLER", "1")
+            // Who the calling app is, and the stand-in for the native install question.
+            .env("RAINBOW_ANDROID_TEST_CALLER_FILE", self.root.join("caller.txt"))
+            .env("RAINBOW_ANDROID_CONFIRM_HELPER", self.root.join("bin/fake-confirm"))
+            .env("FAKE_CONFIRM_MODE", self.root.join("confirm-mode"))
+            .env("FAKE_CONFIRM_LOG", self.root.join("confirm.log"))
             .env("RAINBOW_ANDROID_NO_SCOPE", "1");
         c
     }
@@ -421,4 +445,218 @@ fn interface_matches_spec() {
     let (decision, _): (String, std::collections::HashMap<String, zbus::zvariant::OwnedValue>) =
         reply.body().deserialize().unwrap();
     assert_eq!(decision, "deny");
+}
+
+// ---- atl.install: an installed app asks to install one APK in its own profile ----
+
+type Reply = (String, std::collections::HashMap<String, zbus::zvariant::OwnedValue>);
+
+impl Session {
+    /// An APK stand-in (the fake ATL prints the file), with what ATL's `--inspect` would say.
+    #[allow(clippy::too_many_arguments)]
+    fn store_apk(
+        &self,
+        name: &str,
+        package: &str,
+        version: u32,
+        signer: &str,
+        verdict: &str,
+        perms: &[&str],
+    ) -> PathBuf {
+        let path = self.root.join("apks").join(name);
+        let mut doc = serde_json::json!({
+            "version": 1, "packageName": package, "label": package.rsplit('.').next().unwrap(),
+            "versionName": format!("{version}.0"), "versionCode": version,
+            "signers": [signer], "abis": [], "cannotRun": null, "permissions": perms,
+            "verdict": verdict
+        });
+        if verdict == "update" {
+            doc["installed"] = serde_json::json!({"versionName": "1.0", "versionCode": 1, "signers": [signer]});
+        }
+        fs::write(&path, doc.to_string()).unwrap();
+        path
+    }
+
+    fn caller(&self, who: Option<&str>) {
+        let file = self.root.join("caller.txt");
+        match who {
+            Some(w) => fs::write(file, w).unwrap(),
+            None => {
+                let _ = fs::remove_file(file);
+            }
+        }
+    }
+
+    fn confirm_mode(&self, mode: &str) {
+        fs::write(self.root.join("confirm-mode"), mode).unwrap();
+    }
+
+    fn questions(&self) -> usize {
+        fs::read_to_string(self.root.join("confirm.log"))
+            .map(|t| t.lines().filter(|l| !l.is_empty()).count())
+            .unwrap_or(0)
+    }
+
+    fn can_request_installs(&self) -> bool {
+        let conn = zbus::blocking::connection::Builder::address(self.address.as_str()).unwrap().build().unwrap();
+        let reply = conn
+            .call_method(
+                Some(rainbow_android::BUS_NAME),
+                rainbow_android::OBJECT_PATH,
+                Some(rainbow_android::INTERFACE),
+                "CanRequestInstalls",
+                &(),
+            )
+            .unwrap();
+        reply.body().deserialize().unwrap()
+    }
+
+    /// `Request("atl.install", ...)` as the bus sees it, with the APK as a file descriptor.
+    fn request(&self, service: &str, target_profile: &str, apk: &Path, package: Option<&str>) -> Reply {
+        use std::collections::HashMap;
+        use zbus::zvariant::{Dict, Fd, Value};
+        let conn = zbus::blocking::connection::Builder::address(self.address.as_str()).unwrap().build().unwrap();
+        let file = fs::File::open(apk).unwrap();
+        let mut payload: HashMap<&str, Value> = HashMap::from([("apk", Value::from(Fd::from(&file)))]);
+        if let Some(p) = package {
+            payload.insert("install_options", Value::from(Dict::from(HashMap::from([("package", Value::from(p))]))));
+        }
+        let reply = conn
+            .call_method(
+                Some(rainbow_android::BUS_NAME),
+                rainbow_android::OBJECT_PATH,
+                Some(rainbow_android::INTERFACE),
+                "Request",
+                &(service, HashMap::from([("profile", Value::from(target_profile))]), payload),
+            )
+            .unwrap();
+        reply.body().deserialize().unwrap()
+    }
+
+    fn installed_version(&self, profile: &str, package: &str) -> Option<i64> {
+        let list = self.json(&["packages", profile]);
+        list.as_array()?.iter().find(|p| p["packageName"] == package).and_then(|p| p["versionCode"].as_i64())
+    }
+}
+
+fn error_of(reply: &Reply) -> String {
+    reply.1.get("error").map(|v| String::try_from(v.try_clone().unwrap()).unwrap()).unwrap_or_default()
+}
+
+#[test]
+fn app_install_requests() {
+    use sha2::{Digest, Sha256};
+    const ASK: &str = "android.permission.REQUEST_INSTALL_PACKAGES";
+    const STORE: &str = "org.example.store";
+    const TARGET: &str = "org.example.target";
+    let s = Session::start("appinstall");
+    s.ok(&["profile-create", "Work", "work"]);
+    s.ok(&["profile-create", "Other", "custom"]);
+    // The store and an app without the permission, both installed in Work only.
+    s.ok(&[
+        "install",
+        "work",
+        s.store_apk("store.apk", STORE, 1, &"ab".repeat(32), "install", &[ASK, "android.permission.INTERNET"])
+            .to_str()
+            .unwrap(),
+    ]);
+    s.ok(&[
+        "install",
+        "work",
+        s.store_apk("plain.apk", "org.example.plain", 1, &"de".repeat(32), "install", &[]).to_str().unwrap(),
+    ]);
+    let v1 = s.store_apk("target1.apk", TARGET, 1, &"cd".repeat(32), "install", &[]);
+    let v2 = s.store_apk("target2.apk", TARGET, 2, &"cd".repeat(32), "update", &[]);
+    let forged = s.store_apk("forged.apk", TARGET, 3, &"ff".repeat(32), "install", &[]);
+    s.confirm_mode("allow");
+
+    // A caller outside an app scope, whatever it sends, is refused and nobody is asked.
+    s.caller(None);
+    assert!(!s.can_request_installs(), "a visible bus service is not a scoped app");
+    let r = s.request("atl.install", "work", &v1, None);
+    assert_eq!(r.0, "deny");
+    assert_eq!(s.questions(), 0);
+    assert_eq!(s.installed_version("work", TARGET), None);
+
+    // Other profile, a service other than atl.install, an app that is not installed in its
+    // profile, and an app without the manifest permission: all denied before any question.
+    s.caller(Some("work org.example.store"));
+    assert!(s.can_request_installs(), "the registered active app has a native prompt route");
+    assert_eq!(s.request("atl.install", "personal", &v1, None).0, "deny", "another profile");
+    assert_eq!(s.request("atl.install", "other", &v1, None).0, "deny", "another profile");
+    assert_eq!(s.request("atl.intent.view", "work", &v1, None).0, "deny", "other services stay refused");
+    s.caller(Some("work org.example.ghost"));
+    assert!(!s.can_request_installs());
+    assert_eq!(error_of(&s.request("atl.install", "work", &v1, None)), "NoSuchPackage");
+    s.caller(Some("personal org.example.store"));
+    assert_eq!(s.request("atl.install", "personal", &v1, None).0, "deny", "the store is not in Personal");
+    s.caller(Some("work org.example.plain"));
+    let r = s.request("atl.install", "work", &v1, None);
+    assert_eq!((r.0.as_str(), error_of(&r).as_str()), ("deny", "NotAllowed"));
+    assert_eq!(s.questions(), 0);
+    assert_eq!(s.installed_version("work", TARGET), None);
+
+    // Checks before the question: wrong package, a different signer than the installed app.
+    s.caller(Some("work org.example.store"));
+    let r = s.request("atl.install", "work", &v1, Some("org.example.other"));
+    assert_eq!((r.0.as_str(), error_of(&r).as_str()), ("deny", "Invalid"));
+    assert_eq!(s.questions(), 0);
+
+    // The person refuses: nothing is installed.
+    s.confirm_mode("cancel");
+    assert_eq!(s.request("atl.install", "work", &v1, None).0, "cancelled");
+    assert_eq!(s.questions(), 1);
+    assert_eq!(s.installed_version("work", TARGET), None);
+    // No screen to ask on: denied, not installed.
+    s.confirm_mode("nodisplay");
+    let r = s.request("atl.install", "work", &v1, None);
+    assert_eq!((r.0.as_str(), error_of(&r).as_str()), ("deny", "NotAllowed"));
+    assert_eq!(s.installed_version("work", TARGET), None);
+    // The file is replaced while the question is open: the approved bytes are the only ones installed.
+    s.confirm_mode("tamper");
+    let r = s.request("atl.install", "work", &v1, None);
+    assert_eq!((r.0.as_str(), error_of(&r).as_str()), ("deny", "Invalid"));
+    assert_eq!(s.installed_version("work", TARGET), None);
+    let asked = s.questions();
+
+    // Approved: installed with the exact digest, from the app that asked, in its own profile only.
+    s.confirm_mode("allow");
+    let r = s.request("atl.install", "work", &v1, Some(TARGET));
+    assert_eq!(r.0, "allow");
+    assert_eq!(String::try_from(r.1["package"].try_clone().unwrap()).unwrap(), TARGET);
+    assert_eq!(s.installed_version("work", TARGET), Some(1));
+    assert_eq!(s.installed_version("personal", TARGET), None);
+    assert_eq!(s.installed_version("other", TARGET), None);
+    let rec: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(s.data().join(format!("profiles/work/_registry_/{TARGET}.json"))).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(rec["source"], "app:org.example.store");
+    let sha = rainbow_android::store::hex(&Sha256::digest(fs::read(&v1).unwrap()));
+    assert_eq!(rec["apkSha256"], sha.as_str());
+    let log = fs::read_to_string(s.root.join("confirm.log")).unwrap();
+    let last: serde_json::Value = serde_json::from_str(log.lines().rfind(|l| !l.is_empty()).unwrap()).unwrap();
+    assert_eq!(s.questions(), asked + 1);
+    assert_eq!(last["app"]["sha256"], sha.as_str(), "the person was shown the digest that was installed");
+    assert_eq!(last["app"]["package"], TARGET);
+    assert_eq!(last["requester"]["package"], STORE);
+    assert_eq!(last["profile"]["id"], "work");
+    assert!(
+        !fs::read_dir(s.data().join("_apks_"))
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with('.')),
+        "no temporary copy kept"
+    );
+
+    // An update by the same signer, then one by another signer, which is refused before the question.
+    assert_eq!(s.request("atl.install", "work", &v2, None).0, "allow");
+    assert_eq!(s.installed_version("work", TARGET), Some(2));
+    let asked = s.questions();
+    let r = s.request("atl.install", "work", &forged, None);
+    assert_eq!((r.0.as_str(), error_of(&r).as_str()), ("deny", "SignerMismatch"));
+    let r = s.request("atl.install", "work", &v1, None);
+    assert_eq!((r.0.as_str(), error_of(&r).as_str()), ("deny", "Downgrade"));
+    assert_eq!(s.questions(), asked);
+    assert_eq!(s.installed_version("work", TARGET), Some(2));
 }

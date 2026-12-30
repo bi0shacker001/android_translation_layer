@@ -45,19 +45,28 @@ public class PendingIntent implements Parcelable {
 	}
 
 	public IntentSender getIntentSender() {
-		return null;
+		return new IntentSender(this);
 	}
 
-	public void send(Context context, int code, Intent intent) {}
+	/** Sends this PendingIntent's intent with {@code fillIn}'s extras added, as its kind says. */
+	public void send(Context context, int code, Intent fillIn) {
+		Intent target = intent == null ? new Intent() : new Intent(intent);
+		if (fillIn != null)
+			target.putExtras(fillIn);
+		dispatch(context != null ? context : ATLLoadedApp.getPrimaryApplication().getApplication(), target);
+	}
 
 	public void send() {
-		Context context = ATLLoadedApp.getPrimaryApplication().getApplication();
+		dispatch(ATLLoadedApp.getPrimaryApplication().getApplication(), intent);
+	}
+
+	private void dispatch(Context context, Intent target) {
 		if (type == 0) { // type Activity
-			context.startActivity(intent);
+			context.startActivity(target);
 		} else if (type == 1) { // type Service
-			context.startService(intent);
+			context.startService(target);
 		} else if (type == 2) { // type Broadcast
-			context.sendBroadcast(intent);
+			context.sendBroadcast(target);
 		}
 	}
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Android apps: installs and manages the Android apps that ATL runs (mytop-project/tracker#1011).
 #include "backend.h"
+#include "confirm.h"
 
 #include <QApplication>
 #include <QCommandLineParser>
@@ -14,6 +15,11 @@
 
 int main(int argc, char *argv[])
 {
+	// The runtime service's install question (doc/RuntimeService.md, `atl.install`): only this exact
+	// single argument, with the reviewed metadata on standard input and never on the command line.
+	if (argc >= 2 && QByteArray(argv[1]) == "--confirm-install")
+		return InstallConfirm::runStandalone(argc, argv);
+
 	QApplication app(argc, argv);
 	app.setApplicationName(QStringLiteral("rainbow-android-apps"));
 	app.setApplicationDisplayName(QObject::tr("Android apps"));

@@ -3279,7 +3279,9 @@ public class PackageManager {
 	 * @param packageName The name of the package to query
 	 */
 	public String getInstallerPackageName(String packageName) {
-		return "com.example.installer";
+		// This profile's registry says who installed it: "app:<package>" is that package, anything
+		// else (a file, a link, a catalog) or no record is unknown, which Android reports as null.
+		return android.atl.ATLInstallSource.installerOf(packageName);
 	}
 
 	/**
@@ -3713,10 +3715,15 @@ public class PackageManager {
 	}
 
 	public PackageInstaller getPackageInstaller() {
-		return new PackageInstaller();
+		return PackageInstaller.get();
 	}
 
+	/**
+	 * Whether this app declares REQUEST_INSTALL_PACKAGES in its manifest and the host's install
+	 * service is reachable. There is no per-app switch to grant it: the host asks the person for
+	 * every install, and the service checks the installed app's manifest itself.
+	 */
 	public boolean canRequestPackageInstalls() {
-		return false;
+		return PackageInstaller.mayRequestInstalls();
 	}
 }

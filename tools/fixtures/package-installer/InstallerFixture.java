@@ -1,0 +1,117 @@
+package org.atl.fixtures.packageinstaller;
+
+import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageInstaller;
+import android.os.Bundle;
+import android.util.Log;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Exercises ATL's single-APK PackageInstaller from an app that declares
+ * REQUEST_INSTALL_PACKAGES, and prints one marker per checked behavior. The committed file is
+ * deliberately not an APK, so the host service refuses it before any question is shown and the
+ * run needs no person: the point is that the status is terminal and is never a success.
+ */
+public class InstallerFixture extends Activity {
+	private static final String TAG = "ATL_PKGINSTALLER";
+	private static final String ACTION = "org.atl.fixtures.packageinstaller.STATUS";
+
+	private final CountDownLatch statusSeen = new CountDownLatch(1);
+	private volatile int status = Integer.MIN_VALUE;
+	private volatile String message;
+	private volatile int statusSession = -1;
+
+	@Override
+	protected void onCreate(Bundle savedInstanceState) {
+		super.onCreate(savedInstanceState);
+		new Thread(this::run, "fixture").start();
+	}
+
+	private void marker(String name) {
+		Log.i(TAG, "ATL_PKGINSTALLER_" + name);
+	}
+
+	private void run() {
+		try {
+			marker("CAN_REQUEST_" + getPackageManager().canRequestPackageInstalls());
+			marker("INSTALLER_" + getPackageManager().getInstallerPackageName(getPackageName()));
+			PackageInstaller installer = getPackageManager().getPackageInstaller();
+
+			try {
+				installer.createSession(new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_INHERIT_EXISTING));
+				marker("INHERIT_ACCEPTED_UNEXPECTEDLY");
+			} catch (IllegalArgumentException expected) {
+				marker("INHERIT_REJECTED");
+			}
+
+			int id = installer.createSession(new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL));
+			boolean listed = false;
+			for (PackageInstaller.SessionInfo info : installer.getMySessions())
+				listed |= info.getSessionId() == id;
+			marker(listed ? "SESSION_LISTED" : "SESSION_NOT_LISTED");
+
+			PackageInstaller.Session session = installer.openSession(id);
+			try (OutputStream out = session.openWrite("base.apk", 0, -1)) {
+				out.write("ABCD".getBytes("US-ASCII"));
+				session.fsync(out);
+			}
+			try (OutputStream out = session.openWrite("base.apk", 2, -1)) {
+				out.write("XY".getBytes("US-ASCII"));
+			}
+			byte[] back = new byte[8];
+			int n;
+			try (InputStream in = session.openRead("base.apk")) {
+				n = in.read(back);
+			}
+			marker(n == 4 && new String(back, 0, n, "US-ASCII").equals("ABXY") ? "OFFSET_WRITE_OK" : "OFFSET_WRITE_WRONG");
+			try {
+				session.openWrite("split.apk", 0, -1).close();
+				marker("SPLIT_ACCEPTED_UNEXPECTEDLY");
+			} catch (IOException expected) {
+				marker("SPLIT_REJECTED");
+			}
+
+			int abandoned = installer.createSession(new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL));
+			installer.openSession(abandoned).abandon();
+			boolean stillListed = false;
+			for (PackageInstaller.SessionInfo info : installer.getMySessions())
+				stillListed |= info.getSessionId() == abandoned;
+			marker(stillListed ? "ABANDON_STILL_LISTED" : "ABANDON_OK");
+
+			registerReceiver(new BroadcastReceiver() {
+				@Override
+				public void onReceive(Context context, Intent intent) {
+					status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, Integer.MIN_VALUE);
+					message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+					statusSession = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
+					statusSeen.countDown();
+				}
+			}, new IntentFilter(ACTION));
+			PendingIntent receiver = PendingIntent.getBroadcast(this, 0, new Intent(ACTION).setPackage(getPackageName()), 1 << 25);
+			session.commit(receiver.getIntentSender());
+			if (!statusSeen.await(60, TimeUnit.SECONDS)) {
+				marker("STATUS_NEVER_DELIVERED");
+				return;
+			}
+			marker("STATUS_SESSION_" + (statusSession == id ? "MATCHES" : "WRONG"));
+			// Terminal and never a success for bytes that are not an APK; -1 would be a pending status with no activity.
+			boolean terminal = status != PackageInstaller.STATUS_SUCCESS && status != PackageInstaller.STATUS_PENDING_USER_ACTION;
+			marker((terminal ? "STATUS_TERMINAL_" : "STATUS_NOT_TERMINAL_") + status);
+			Log.i(TAG, "status message: " + message);
+			marker("COMPLETE");
+		} catch (Throwable t) {
+			Log.e(TAG, "fixture failed", t);
+			marker("FAILED");
+		}
+	}
+}

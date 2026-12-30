@@ -3,6 +3,7 @@
 //! and app launching, on the session bus as `com.oniimediaworks.rainbow.Android1`.
 //! Specification: `doc/RuntimeService.md`, `doc/Profiles.md`, `doc/PackageState.md`.
 
+pub mod appinstall;
 pub mod archive;
 pub mod atl;
 pub mod caller;

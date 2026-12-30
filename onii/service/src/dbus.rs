@@ -2,6 +2,7 @@
 //! The D-Bus interface `com.oniimediaworks.rainbow.Android1`
 //! (`dbus/com.oniimediaworks.rainbow.Android1.xml`, `doc/RuntimeService.md`).
 
+use crate::appinstall;
 use crate::archive;
 use crate::caller;
 use crate::error::{Error, Result};
@@ -12,11 +13,13 @@ use crate::packages;
 use crate::paths::{self, Layout, PERSONAL};
 use crate::policy::{self, Decision, RequestContext};
 use crate::profiles::{Changes, CreateOptions, Profiles};
+use crate::prompt;
 use crate::settings;
 use crate::{OBJECT_PATH, VERSION};
 use serde_json::{Map, Value as Json};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
+use std::os::fd::{AsRawFd, FromRawFd};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use zbus::message::Header;
@@ -131,6 +134,78 @@ fn file_from(fd: OwnedFd) -> File {
     File::from(std::os::fd::OwnedFd::from(fd))
 }
 
+/// The calling app for the tests, read from the file `RAINBOW_ANDROID_TEST_CALLER_FILE` names
+/// (`<profile> <package>`) each time, so one service can be asked as different apps. Only the
+/// `testing` build has it; otherwise the app is known from its systemd scope alone.
+#[cfg(feature = "testing")]
+fn injected_caller() -> Option<(String, String)> {
+    let path = std::env::var_os("RAINBOW_ANDROID_TEST_CALLER_FILE")?;
+    let text = std::fs::read_to_string(path).ok()?;
+    let mut parts = text.split_whitespace();
+    Some((parts.next()?.to_string(), parts.next()?.to_string()))
+}
+
+#[cfg(not(feature = "testing"))]
+fn injected_caller() -> Option<(String, String)> {
+    None
+}
+
+/// The APK file and the optional package name of an `atl.install` payload. Unknown keys are
+/// `Invalid`, as everywhere in this interface.
+fn install_payload(mut payload: Dict) -> Result<(File, Option<String>)> {
+    let value = payload.remove("apk").ok_or_else(|| Error::Invalid("\"apk\" is missing".into()))?;
+    let Value::Fd(fd) = &*value else {
+        return Err(Error::Invalid("\"apk\" must be a file descriptor".into()));
+    };
+    // The message's own descriptor is closed with the message; the thread keeps a copy.
+    let raw = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 3) };
+    if raw < 0 {
+        return Err(Error::failed("Cannot use the file that was sent"));
+    }
+    let apk = File::from(unsafe { std::os::fd::OwnedFd::from_raw_fd(raw) });
+    let mut options = match payload.remove("install_options") {
+        None => Dict::new(),
+        Some(v) => Dict::try_from(v).map_err(|_| Error::Invalid("\"install_options\" must be a dictionary".into()))?,
+    };
+    no_more_keys(&payload)?;
+    let package = take_str(&mut options, "package")?;
+    no_more_keys(&options)?;
+    if let Some(p) = &package {
+        paths::check_package(p)?;
+    }
+    Ok((apk, package))
+}
+
+/// Runs blocking work on a thread of its own and waits for it without holding up the bus
+/// connection's executor. `None` if the work panicked.
+async fn run_blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    struct Slot<T> {
+        value: Option<Option<T>>,
+        waker: Option<std::task::Waker>,
+    }
+    let slot = Arc::new(Mutex::new(Slot { value: None, waker: None }));
+    let theirs = Arc::clone(&slot);
+    std::thread::spawn(move || {
+        let value = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).ok();
+        let mut s = theirs.lock().unwrap();
+        s.value = Some(value);
+        if let Some(w) = s.waker.take() {
+            w.wake();
+        }
+    });
+    std::future::poll_fn(move |cx| {
+        let mut s = slot.lock().unwrap();
+        match s.value.take() {
+            Some(v) => std::task::Poll::Ready(v),
+            None => {
+                s.waker = Some(cx.waker().clone());
+                std::task::Poll::Pending
+            }
+        }
+    })
+    .await
+}
+
 /// Sends a signal from a worker thread.
 fn emit_progress(conn: &Connection, operation: &str, state: &str, fraction: f64, details: &Dict) {
     if let Ok(emitter) = SignalEmitter::new(conn, OBJECT_PATH) {
@@ -154,12 +229,12 @@ type Work = Box<dyn FnOnce(&Core, &dyn Fn() -> bool, &dyn Fn(f64)) -> Result<Dic
 
 impl Service {
     /// Runs a long operation on its own thread and returns its id at once.
-    fn spawn_op(&self, conn: &Connection, profile: Option<String>, after: After, work: Work) -> String {
+    fn spawn_op(&self, conn: &Connection, profile: Option<String>, after: After, work: Work) -> Result<String> {
         let core = self.core();
-        let (id, flag) = core.ops.start();
         if let Some(p) = &profile {
-            core.busy.lock().unwrap().insert(p.clone());
+            self.reserve_profile(p)?;
         }
+        let (id, flag) = core.ops.start();
         let conn = conn.clone();
         let op = id.clone();
         std::thread::spawn(move || {
@@ -189,7 +264,16 @@ impl Service {
                 }
             }
         });
-        id
+        Ok(id)
+    }
+
+    fn reserve_profile(&self, profile: &str) -> Result<()> {
+        if !self.core.busy.lock().unwrap().insert(profile.to_string()) {
+            return Err(Error::Busy(format!(
+                "The profile \"{profile}\" is being changed; try again when that finishes"
+            )));
+        }
+        Ok(())
     }
 
     fn check_not_busy(&self, profile: &str) -> Result<()> {
@@ -198,6 +282,58 @@ impl Service {
         } else {
             Ok(())
         }
+    }
+
+    /// `atl.install` after the same-profile rule asked: reads the APK the app sent, and lets
+    /// `appinstall` check it, ask the person on a thread of its own, and install it. The
+    /// reply comes when the install ended, which is the one result the app is told about.
+    async fn install_request(&self, conn: &Connection, ctx: &RequestContext, payload: Dict) -> Result<(String, Dict)> {
+        let refused = |e: Error| {
+            let mut d = Dict::new();
+            d.insert("error".into(), ov(e.name()));
+            d.insert("message".into(), ov(e.message().to_string()));
+            Ok(("deny".to_string(), d))
+        };
+        let (apk, expected_package) = match install_payload(payload) {
+            Ok(parts) => parts,
+            Err(e) => return refused(e),
+        };
+        if let Err(e) = self.reserve_profile(&ctx.source_profile) {
+            return refused(e);
+        }
+        let core = self.core();
+        let thread_conn = conn.clone();
+        let (profile, package) = (ctx.source_profile.clone(), ctx.source_package.clone());
+        let outcome = run_blocking(move || {
+            let who = appinstall::Requester { profile: &profile, package: &package };
+            let outcome =
+                appinstall::run(&core.layout, &core.profiles(), &who, apk, expected_package.as_deref(), &|review| {
+                    prompt::ask_install(review, prompt::ASK_TIMEOUT)
+                });
+            core.busy.lock().unwrap().remove(&profile);
+            if outcome.decision == "allow" {
+                emit_packages_changed(&thread_conn, &profile);
+            }
+            outcome
+        })
+        .await;
+        if outcome.is_none() {
+            self.core.busy.lock().unwrap().remove(&ctx.source_profile);
+        }
+        let Some(outcome) = outcome else {
+            return refused(Error::failed("The install stopped unexpectedly"));
+        };
+        let mut result = Dict::new();
+        if let Some(package) = outcome.package {
+            result.insert("package".into(), ov(package));
+        }
+        if let Some(error) = outcome.error {
+            result.insert("error".into(), ov(error));
+        }
+        if let Some(message) = outcome.message {
+            result.insert("message".into(), ov(message));
+        }
+        Ok((outcome.decision.to_string(), result))
     }
 
     fn launch_now(&self, conn: &Connection, profile: &str, package: &str, uri: Option<&str>) -> Result<()> {
@@ -381,7 +517,7 @@ impl Service {
         self.core.profiles().get(&id)?;
         let mut out = file_from(archive);
         let pid = id.clone();
-        Ok(self.spawn_op(
+        self.spawn_op(
             conn,
             Some(id),
             After::Nothing,
@@ -389,7 +525,7 @@ impl Service {
                 archive::export(&core.layout, &core.profiles(), &pid, &mut out, cancelled, progress)?;
                 Ok(Dict::new())
             }),
-        ))
+        )
     }
 
     async fn import_profile(
@@ -404,7 +540,7 @@ impl Service {
             crate::profiles::check_name(&name)?;
         }
         let mut input = file_from(archive);
-        Ok(self.spawn_op(
+        self.spawn_op(
             conn,
             None,
             After::Profiles,
@@ -414,7 +550,7 @@ impl Service {
                 d.insert("profile".into(), ov(id));
                 Ok(d)
             }),
-        ))
+        )
     }
 
     #[zbus(signal)]
@@ -472,7 +608,7 @@ impl Service {
         profiles.require_active(&profile)?;
         let mut input = file_from(apk);
         let p = profile.clone();
-        Ok(self.spawn_op(
+        self.spawn_op(
             conn,
             Some(profile.clone()),
             After::Packages(profile),
@@ -492,7 +628,7 @@ impl Service {
                 d.insert("menuEntry".into(), ov(done.menu_entry));
                 Ok(d)
             }),
-        ))
+        )
     }
 
     async fn install_existing(
@@ -509,7 +645,7 @@ impl Service {
         profiles.require_active(&profile)?;
         packages::require_installed(&self.core.layout, &from_profile, &package)?;
         let p = profile.clone();
-        Ok(self.spawn_op(
+        self.spawn_op(
             conn,
             Some(profile.clone()),
             After::Packages(profile),
@@ -521,7 +657,7 @@ impl Service {
                 d.insert("menuEntry".into(), ov(done.menu_entry));
                 Ok(d)
             }),
-        ))
+        )
     }
 
     async fn uninstall(
@@ -727,6 +863,27 @@ impl Service {
 
     // ---- Cross-profile requests from ATL ----
 
+    /// Whether this exact running app may ask for an install. The request itself still
+    /// checks the requesting APK manifest and obtains confirmation for the target APK.
+    async fn can_request_installs(
+        &self,
+        #[zbus(header)] hdr: Header<'_>,
+        #[zbus(connection)] conn: &Connection,
+    ) -> bool {
+        let identity = match injected_caller() {
+            Some(identity) => Some(identity),
+            None => match caller_pid(conn, &hdr).await {
+                Some(pid) => self.core.launcher.identify(pid),
+                None => None,
+            },
+        };
+        let Some((profile, package)) = identity else { return false };
+        self.core.profiles().require_active(&profile).is_ok()
+            && packages::is_installed(&self.core.layout, &profile, &package)
+            && packages::record(&self.core.layout, &profile, &package).is_some()
+            && prompt::helper_path().is_some_and(|p| p.is_file())
+    }
+
     #[zbus(out_args("decision", "result"))]
     async fn request(
         &self,
@@ -736,7 +893,6 @@ impl Service {
         mut target: Dict,
         payload: Dict,
     ) -> Result<(String, Dict)> {
-        let _ = payload; // read by the rules and actions of tracker#1019 piece P3
         if !policy::SERVICES.contains(&service.as_str()) {
             return Err(Error::Invalid(format!("\"{service}\" is not a cross-profile service")));
         }
@@ -754,8 +910,14 @@ impl Service {
         };
         let deny = || Ok(("deny".to_string(), Dict::new()));
         // The caller is known only from the scope the service started it in.
-        let Some(pid) = caller_pid(conn, &hdr).await else { return deny() };
-        let Some((source_profile, source_package)) = self.core.launcher.identify(pid) else { return deny() };
+        let identity = match injected_caller() {
+            Some(identity) => Some(identity),
+            None => match caller_pid(conn, &hdr).await {
+                Some(pid) => self.core.launcher.identify(pid),
+                None => None,
+            },
+        };
+        let Some((source_profile, source_package)) = identity else { return deny() };
         let security_profile = self
             .core
             .profiles()
@@ -765,8 +927,9 @@ impl Service {
             .unwrap_or_else(|| "everyday".into());
         let ctx = RequestContext { service, source_profile, source_package, destination, security_profile };
         match policy::decide(&ctx) {
-            // Carrying out allowed requests and asking comes with piece P3; until then nothing
-            // crosses a profile boundary.
+            // Carrying out other allowed requests and the question dialog for other `ask` rules
+            // come with piece P3; until then nothing else crosses a profile boundary.
+            Decision::Ask if ctx.service == "atl.install" => self.install_request(conn, &ctx, payload).await,
             Decision::Allow | Decision::Ask | Decision::Deny => deny(),
         }
     }

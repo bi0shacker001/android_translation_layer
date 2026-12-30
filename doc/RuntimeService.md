@@ -82,6 +82,10 @@ operation, and `PackagesChanged` is sent before the `done` receipt. Only the ter
 `OperationProgress` of the operation id the reply named is the result; buffer terminal
 receipts seen while a call is in flight, and never treat `PackagesChanged` as success.
 
+### `CanRequestInstalls() → b`
+
+Reports whether the service recognizes the actual running caller as an installed, registered app in an active profile with its installed native confirmation program. It does not grant installation rights or claim user confirmation. Android `canRequestPackageInstalls()` also checks the app’s declared manifest permission.
+
 ### `Request(service, target, payload) → (decision, result)`
 
 - `service`: a name from the table in `doc/Profiles.md`.
@@ -96,6 +100,40 @@ receipts seen while a call is in flight, and never treat `PackagesChanged` as su
   `deny`, or `cancelled` (the person closed the question). The service evaluates the
   rule set of the source profile's `securityProfile`; `ask` rules show the question
   dialog (tracker#1019 section 3.3) and the call returns when it is answered.
+
+#### `atl.install` (the one `ask` rule that exists before tracker#1019 P3)
+
+An installed app (a store, for example) asks to install **one APK into its own profile**.
+Until P3 brings the general rule set, exactly this request is `ask` and everything else
+above stays `deny`:
+
+- Caller: the service reads it from the process's scope as for every `Request`. The
+  target must be `profile` equal to the caller's own profile (no package, not `host`, not
+  another profile); anything else is `deny`.
+- Payload: `apk` (h, a regular file; a pipe or socket is refused) and optional
+  `install_options` (a{sv}) with `package` (s), the package name the app's installer session
+  announced; the APK must be for that package. Unknown keys are refused.
+- Eligibility, checked by the service from the registry and the installed APK, never from
+  the request: the caller's package is installed and registered in that active profile, and
+  its own APK declares `android.permission.REQUEST_INSTALL_PACKAGES` in its manifest.
+  There is no separate grant to hold; asking the person every time is the rule.
+- The service copies the file, inspects the copy (ATL `--inspect`), refuses a split APK or
+  bundle, an unsigned APK, and what `Install` refuses (`SignerMismatch`, `Downgrade`,
+  `CannotRun`), and only then asks. The question is the Android apps program's own native
+  window, `rainbow-android-apps --confirm-install`, started by the service. The service
+  writes one JSON object to its standard input (profile, requesting app, the app's package,
+  label, version, size, signer fingerprints and SHA-256, and whether it installs or updates);
+  nothing an Android app wrote is placed on a command line. Exit status 0 with the line
+  `allow` is the person's yes, 10 with `cancelled` their no (Cancel, Escape or closing the
+  window); 11 is input it refused, 12 is no display. Anything else, a missing program,
+  no display or no answer within 5 minutes (the program is stopped) is `deny`, never an allow.
+- On yes the service installs exactly the bytes it hashed for the question (the checksum is
+  verified again as they are read) through the same code as `Install`, with `source`
+  `app:<caller's package>`, and answers only after the install finished and the registry
+  shows that digest for the package.
+- Answer: `allow` with `result.package`; `cancelled`; or `deny` with `result.error` (an error
+  name above, or `NotAllowed` when there was no answer) and `result.message`. A call blocks
+  until the person has answered and the install ended, so callers must not hold a UI thread.
 
 ### Errors
 

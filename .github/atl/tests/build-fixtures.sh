@@ -90,6 +90,22 @@ rm -f "$xapk_out"
 (cd "$b/xapk" && zip -q -r "$xapk_out" manifest.json *.apk Android)
 unzip -l "$xapk_out"
 
+# --- PackageInstaller single-APK session fixture ---
+# Original synthetic app; uses this run's throwaway test key and never installs real data.
+pi="$here/../../../tools/fixtures/package-installer"
+mkdir -p "$work/pi/classes" "$work/pi/dex"
+"$bt/aapt2" link -I "$platform" --manifest "$pi/AndroidManifest.xml" -o "$work/pi/base.apk"
+javac -source 8 -target 8 -bootclasspath "$platform" -Xlint:-options -encoding UTF-8 \
+  -d "$work/pi/classes" "$pi/InstallerFixture.java"
+find "$work/pi/classes" -name '*.class' > "$work/pi/classes.txt"
+"$bt/d8" --min-api 23 --lib "$platform" --output "$work/pi/dex" @"$work/pi/classes.txt"
+(cd "$work/pi/dex" && zip -q -j "$work/pi/base.apk" classes.dex)
+"$bt/zipalign" -p -f 4 "$work/pi/base.apk" "$work/pi/aligned.apk"
+"$bt/apksigner" sign --ks "$work/probe.jks" --ks-pass pass:atlprobe --key-pass pass:atlprobe \
+  --v1-signing-enabled true --v2-signing-enabled true --min-sdk-version 23 \
+  --out "$out/package-installer.apk" "$work/pi/aligned.apk"
+"$bt/apksigner" verify "$out/package-installer.apk"
+
 # --- upstream test apps, pinned ---
 commit=$(sed -n 's/^commit //p' "$here/compat/fixtures.txt")
 python3 - "$here/compat/fixtures.txt" "$out" "$bt/aapt2" "$commit" <<'PY'

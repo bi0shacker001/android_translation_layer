@@ -123,7 +123,12 @@
       <arg name="details" type="a{sv}"/>
     </signal>
 
-    <!-- Cross-profile requests, sent by ATL (doc/Profiles.md) -->
+    <!-- Cross-profile requests, sent by ATL (doc/Profiles.md). For atl.install the payload holds
+         apk (h, a file descriptor) and optionally install_options (a{sv}: package (s)); the
+         call returns after the person answered and the install ended (doc/RuntimeService.md). -->
+    <method name="CanRequestInstalls">
+      <arg name="available" type="b" direction="out"/>
+    </method>
     <method name="Request">
       <arg name="service" type="s" direction="in"/>
       <arg name="target" type="a{sv}" direction="in"/>

@@ -24,8 +24,46 @@ pub enum Decision {
 }
 
 /// The decision for a request. P3 replaces this with the FibreWall-format rule check.
-pub fn decide(_request: &RequestContext) -> Decision {
-    Decision::Deny
+///
+/// Until then exactly one rule exists: an app asking to install an APK into its own profile
+/// (`atl.install` to `atl:<its own profile>`, never another profile, a package or the host)
+/// is asked about, and the person's answer decides. Everything else is refused.
+pub fn decide(request: &RequestContext) -> Decision {
+    if request.service == "atl.install" && request.destination == format!("atl:{}", request.source_profile) {
+        Decision::Ask
+    } else {
+        Decision::Deny
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ctx(service: &str, destination: &str) -> RequestContext {
+        RequestContext {
+            service: service.into(),
+            source_profile: "work".into(),
+            source_package: "org.example.store".into(),
+            destination: destination.into(),
+            security_profile: "everyday".into(),
+        }
+    }
+
+    #[test]
+    fn only_a_same_profile_install_is_asked_about() {
+        assert_eq!(decide(&ctx("atl.install", "atl:work")), Decision::Ask);
+        for (service, destination) in [
+            ("atl.install", "atl:personal"),
+            ("atl.install", "atl:work/org.example.other"),
+            ("atl.install", "host"),
+            ("atl.intent.view", "atl:work"),
+            ("atl.intent.send", "atl:personal"),
+            ("atl.file.open", "host"),
+        ] {
+            assert_eq!(decide(&ctx(service, destination)), Decision::Deny, "{service} {destination}");
+        }
+    }
 }
 
 /// The service names `Request` accepts (`doc/Profiles.md`).

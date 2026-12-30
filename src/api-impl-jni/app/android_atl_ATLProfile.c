@@ -1,7 +1,11 @@
+#include <fcntl.h>
 #include <gio/gio.h>
+#include <gio/gunixfdlist.h>
 #include <jni.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "../defines.h"
 #include "../util.h"
@@ -82,4 +86,117 @@ JNIEXPORT jstring JNICALL Java_android_atl_ATLProfile_nativeRequest(JNIEnv *env,
 	if (!strcmp(decision, "allow") || !strcmp(decision, "cancelled"))
 		return _JSTRING(decision);
 	return _JSTRING("deny");
+}
+
+/*
+ * atl.install (doc/RuntimeService.md, Request): an installed app's PackageInstaller session asks
+ * the runtime service to install the one APK it staged. The service takes the profile and the
+ * package from this process's systemd scope, never from here; what is sent is the target
+ * profile ATL itself runs in, the APK as a file descriptor (GUnixFDList, D-Bus type h), and
+ * optionally the package name the session announced. The call returns only after the person
+ * answered the service's native question and the install ended, so it must not run on the UI
+ * thread. Anything but a clear "allow" or "cancelled" from the service is a "deny".
+ */
+// The person has 5 minutes to answer, then the install itself runs.
+#define INSTALL_TIMEOUT_MS (20 * 60 * 1000)
+
+static jobjectArray install_result(JNIEnv *env, const char *decision, const char *error, const char *message, const char *package)
+{
+	jclass string_class = (*env)->FindClass(env, "java/lang/String");
+	if (!string_class)
+		return NULL;
+	jobjectArray result = (*env)->NewObjectArray(env, 4, string_class, NULL);
+	if (!result)
+		return NULL;
+	const char *items[4] = {decision, error, message, package};
+	for (jsize i = 0; i < 4; i++) {
+		if (!items[i] || !g_utf8_validate(items[i], -1, NULL))
+			continue;
+		jstring item = _JSTRING(items[i]);
+		(*env)->SetObjectArrayElement(env, result, i, item);
+		(*env)->DeleteLocalRef(env, item);
+	}
+	return result;
+}
+
+JNIEXPORT jobjectArray JNICALL Java_android_atl_ATLProfile_nativeInstall(JNIEnv *env, jclass cls, jstring profile_jstr,
+                                                                          jstring path_jstr, jstring package_jstr)
+{
+	g_autofree char *profile = dup_jstring(env, profile_jstr);
+	g_autofree char *path = dup_jstring(env, path_jstr);
+	g_autofree char *package = dup_jstring(env, package_jstr);
+	if (!profile || !path)
+		return install_result(env, "deny", "Invalid", "No profile or file to install", NULL);
+
+	// Only a plain file is handed over: the service reads it to the end.
+	int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+	struct stat st;
+	if (fd < 0 || fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+		if (fd >= 0)
+			close(fd);
+		return install_result(env, "deny", "Invalid", "The staged APK cannot be read", NULL);
+	}
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GUnixFDList) fds = g_unix_fd_list_new();
+	gint handle = g_unix_fd_list_append(fds, fd, &error);
+	close(fd);
+	if (handle < 0)
+		return install_result(env, "deny", "Failed", "The staged APK could not be sent", NULL);
+
+	GVariantBuilder target;
+	g_variant_builder_init(&target, G_VARIANT_TYPE_VARDICT);
+	g_variant_builder_add(&target, "{sv}", "profile", g_variant_new_string(profile));
+
+	GVariantBuilder payload;
+	g_variant_builder_init(&payload, G_VARIANT_TYPE_VARDICT);
+	g_variant_builder_add(&payload, "{sv}", "apk", g_variant_new_handle(handle));
+	if (package && *package) {
+		GVariantBuilder options;
+		g_variant_builder_init(&options, G_VARIANT_TYPE_VARDICT);
+		g_variant_builder_add(&options, "{sv}", "package", g_variant_new_string(package));
+		g_variant_builder_add(&payload, "{sv}", "install_options", g_variant_builder_end(&options));
+	}
+
+	GVariant *args = g_variant_new("(sa{sv}a{sv})", "atl.install", &target, &payload);
+	g_autoptr(GDBusConnection) bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &error);
+	if (!bus) {
+		g_variant_unref(g_variant_ref_sink(args));
+		return install_result(env, "deny", "Failed", "There is no session bus to reach the Android service", NULL);
+	}
+	g_autoptr(GVariant) reply = g_dbus_connection_call_with_unix_fd_list_sync(
+	    bus, SERVICE_NAME, SERVICE_PATH, SERVICE_NAME, "Request", args, G_VARIANT_TYPE("(sa{sv})"), G_DBUS_CALL_FLAGS_NONE,
+	    INSTALL_TIMEOUT_MS, fds, NULL, NULL, &error);
+	if (!reply) {
+		fprintf(stderr, "ATLProfile: runtime service did not install: %s\n", error->message);
+		return install_result(env, "deny", "Failed", "The Android service did not answer", NULL);
+	}
+	const char *decision = NULL;
+	g_autoptr(GVariant) details = NULL;
+	g_variant_get(reply, "(&s@a{sv})", &decision, &details);
+	const char *err = NULL, *message = NULL, *installed = NULL;
+	g_variant_lookup(details, "error", "&s", &err);
+	g_variant_lookup(details, "message", "&s", &message);
+	g_variant_lookup(details, "package", "&s", &installed);
+	if (!strcmp(decision, "allow") && installed)
+		return install_result(env, "allow", NULL, NULL, installed);
+	if (!strcmp(decision, "cancelled"))
+		return install_result(env, "cancelled", NULL, NULL, NULL);
+	return install_result(env, "deny", err ? err : "NotAllowed", message ? message : "The install was refused", NULL);
+}
+
+/* Ask the service about this exact running caller. A bus name alone tells us nothing
+ * about the scope/profile of the Android app or whether the native handler is installed. */
+JNIEXPORT jboolean JNICALL Java_android_atl_ATLProfile_nativeServiceAvailable(JNIEnv *env, jclass cls)
+{
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GDBusConnection) bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &error);
+	if (!bus)
+		return JNI_FALSE;
+	g_autoptr(GVariant) reply = g_dbus_connection_call_sync(bus, SERVICE_NAME, SERVICE_PATH, SERVICE_NAME,
+	                                                        "CanRequestInstalls", NULL, G_VARIANT_TYPE("(b)"),
+	                                                        G_DBUS_CALL_FLAGS_NONE, 2000, NULL, NULL);
+	gboolean available = FALSE;
+	if (reply)
+		g_variant_get(reply, "(b)", &available);
+	return available ? JNI_TRUE : JNI_FALSE;
 }
