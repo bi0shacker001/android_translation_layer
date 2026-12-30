@@ -15,6 +15,8 @@
 #include <QQmlContext>
 #include <QPointer>
 #include <QProcess>
+#include <QProcessEnvironment>
+#include <QElapsedTimer>
 #include <QScopeGuard>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -334,10 +336,19 @@ private Q_SLOTS:
     {
         const QString executable = qEnvironmentVariable("ATL_LAVENDER_SETTINGS_EXECUTABLE");
         if (executable.isEmpty())
-            QSKIP("The focused Fedora native Settings test supplies the installed published executable.");
+            QSKIP("The focused Fedora native Settings test supplies the exact qualified maintained executable.");
         service.secondPersonalApp = true;
         const auto reset = qScopeGuard([&] { service.secondPersonalApp = false; });
         QFile::remove(temp.filePath("inspect.log"));
+        auto environment = QProcessEnvironment::systemEnvironment();
+        if (!environment.value(QStringLiteral("DISPLAY")).isEmpty())
+            environment.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("xcb"));
+        QProcess list;
+        list.setProcessEnvironment(environment);
+        list.start(executable, {QStringLiteral("--list")});
+        QVERIFY(list.waitForFinished(15000));
+        const QByteArray modules = list.readAllStandardOutput();
+        QVERIFY2(modules.contains(pluginId.toUtf8()), qPrintable(QString::fromUtf8(modules + list.readAllStandardError())));
         auto inspected = [&] {
             QFile log(temp.filePath("inspect.log"));
             if (!log.open(QIODevice::ReadOnly))
@@ -345,7 +356,7 @@ private Q_SLOTS:
             return QString::fromUtf8(log.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
         };
         QProcess first;
-        first.setProcessChannelMode(QProcess::ForwardedChannels);
+        first.setProcessEnvironment(environment);
         first.start(executable, {pluginId, QStringLiteral("--args"), QStringLiteral("personal org.example.same")});
         const auto stop = qScopeGuard([&] {
             if (first.state() != QProcess::NotRunning) {
@@ -354,14 +365,23 @@ private Q_SLOTS:
             }
         });
         QVERIFY(first.waitForStarted());
-        QTRY_VERIFY_WITH_TIMEOUT(inspected().contains(QStringLiteral("org.example.same")), 20000);
+        const auto waitForInspection = [&](const QString &package) {
+            QElapsedTimer timer;
+            timer.start();
+            while (!inspected().contains(package) && timer.elapsed() < 20000 && first.state() == QProcess::Running)
+                QTest::qWait(100);
+            return inspected().contains(package);
+        };
+        QVERIFY2(waitForInspection(QStringLiteral("org.example.same")),
+                 qPrintable(first.errorString() + QString::fromUtf8(first.readAllStandardError() + first.readAllStandardOutput())));
         QVERIFY(first.state() == QProcess::Running);
 
         QProcess second;
-        second.setProcessChannelMode(QProcess::ForwardedChannels);
+        second.setProcessEnvironment(environment);
         second.start(executable, {pluginId, QStringLiteral("--args"), QStringLiteral("personal org.example.other")});
         QVERIFY(second.waitForStarted());
-        QTRY_VERIFY_WITH_TIMEOUT(inspected().contains(QStringLiteral("org.example.other")), 20000);
+        QVERIFY2(waitForInspection(QStringLiteral("org.example.other")),
+                 qPrintable(first.errorString() + QString::fromUtf8(first.readAllStandardError() + second.readAllStandardError())));
         QTRY_COMPARE(second.state(), QProcess::NotRunning);
         QCOMPARE(second.exitCode(), 0);
         QVERIFY(first.state() == QProcess::Running);

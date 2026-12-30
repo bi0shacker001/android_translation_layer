@@ -41,22 +41,32 @@ jobs:
     steps:
       - name: Prepare native Qt, KDE and Android Apps build dependencies
         run: |
-          dnf -y install git curl gcc gcc-c++ meson ninja-build cmake dbus-daemon \
+          dnf -y install git curl unzip gcc gcc-c++ meson ninja-build cmake dbus-daemon \
             qt6-qtbase-devel qt6-qtdeclarative-devel extra-cmake-modules \
-            'cmake(KF6KCMUtils)' 'cmake(KF6CoreAddons)' 'cmake(KF6I18n)' kf6-kirigami
+            'cmake(KF6KCMUtils)' 'cmake(KF6CoreAddons)' 'cmake(KF6I18n)' kf6-kirigami xorg-x11-server-Xvfb xorg-x11-xauth
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ needs.resolve.outputs.revision }}
           persist-credentials: false
-      - name: Install the existing published Lavender Settings test host
+      - name: Install the exact qualified maintained Lavender Settings test host
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          rpm=onii-lavender-settings-6.8.4-0.1.7.1.unstable.fc45.x86_64.rpm
-          curl -fsSL --retry 3 "https://mytop-project.github.io/carabiner/unstable/45/x86_64/$rpm" -o "$RUNNER_TEMP/$rpm"
-          printf '2ec897918b0e233a61acf2e70a7f0a3cb102995599ee06299ff28f17b6d6a6aa  %s\n' "$RUNNER_TEMP/$rpm" | sha256sum -c
-          dnf -y install "$RUNNER_TEMP/$rpm"
+          source=6bfae6903bca994bc42105d411e90a367b28d99d
+          artifact=17620712126
+          zip="$RUNNER_TEMP/settings.zip"
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/mytop-project/lavender-settings/actions/artifacts/$artifact/zip" -o "$zip"
+          printf '6a165513cb687018df62d516ddc6f76bacd589de52eb3f3a84869ea67b474854  %s\n' "$zip" | sha256sum -c
+          mkdir -p "$RUNNER_TEMP/settings"
+          unzip -q "$zip" -d "$RUNNER_TEMP/settings"
+          test "$(cat "$RUNNER_TEMP/settings/source-revision.txt")" = "$source"
+          (cd "$RUNNER_TEMP/settings" && sha256sum -c SHA256SUMS)
+          dnf -y install "$RUNNER_TEMP/settings/"onii-lavender-settings-*.rpm
           test -x /usr/bin/lavender-settings
+          test -d /usr/lib64/lavender-settings/plugins/plasma/kcms/systemsettings
       - name: Run the actual native Android Apps backend and private Settings KCM
         shell: bash
         env:
@@ -72,7 +82,7 @@ jobs:
             -DATL_KCM_TEST_ROOT=/usr/lib64/lavender-settings/plugins
           cmake --build "$RUNNER_TEMP/kcm-build" -j3
           cmake --install "$RUNNER_TEMP/kcm-build"
-          ctest --test-dir "$RUNNER_TEMP/kcm-build" --output-on-failure
+          xvfb-run -a ctest --test-dir "$RUNNER_TEMP/kcm-build" --output-on-failure
 
   fedora45:
     if: inputs.android_apps_only != true
