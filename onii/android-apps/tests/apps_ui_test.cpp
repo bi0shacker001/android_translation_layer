@@ -4,9 +4,11 @@
 #include "backend.h"
 #include "inventory_fixture.h"
 
+#ifndef ATL_STANDALONE_TEST
 #include <KPluginMetaData>
 #include <KQuickConfigModule>
 #include <KQuickConfigModuleLoader>
+#endif
 #include <QDir>
 #include <QFile>
 #include <QImage>
@@ -388,24 +390,62 @@ private Q_SLOTS:
     }
 
 #else
+    void standaloneDeepLinkUsesSameNavigation_data()
+    {
+        QTest::addColumn<QString>("profile");
+        QTest::addColumn<QString>("package");
+        QTest::addColumn<QString>("selected");
+        QTest::addColumn<bool>("detail");
+        QTest::newRow("personal") << QStringLiteral("personal") << QStringLiteral("org.example.same") << QStringLiteral("personal") << true;
+        QTest::newRow("work-same-id") << QStringLiteral("work") << QStringLiteral("org.example.same") << QStringLiteral("work") << false;
+        QTest::newRow("locked") << QStringLiteral("secret") << QStringLiteral("org.example.same") << QStringLiteral("secret") << false;
+        QTest::newRow("missing-profile") << QStringLiteral("missing") << QStringLiteral("org.example.same") << QStringLiteral("personal") << false;
+        QTest::newRow("missing-package") << QStringLiteral("personal") << QStringLiteral("org.example.missing") << QStringLiteral("personal") << false;
+    }
+
     void standaloneDeepLinkUsesSameNavigation()
     {
+        QFETCH(QString, profile);
+        QFETCH(QString, package);
+        QFETCH(QString, selected);
+        QFETCH(bool, detail);
+        service.requested.clear();
+        QFile::remove(temp.filePath("inspect.log"));
         Backend backend;
         QQmlApplicationEngine engine;
         engine.rootContext()->setContextProperty(QStringLiteral("Atl"), &backend);
         engine.rootContext()->setContextProperty(QStringLiteral("startFile"), QString());
-        engine.rootContext()->setContextProperty(QStringLiteral("startApp"), QStringLiteral("org.example.same"));
+        engine.rootContext()->setContextProperty(QStringLiteral("startApp"), package);
+        engine.rootContext()->setContextProperty(QStringLiteral("startProfile"), profile);
         engine.rootContext()->setContextProperty(QStringLiteral("startUninstall"), QString());
         engine.load(QUrl(QStringLiteral("qrc:/org/oniimediaworks/rainbow/androidapps/qml/Main.qml")));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window);
         backend.refresh();
-        QTRY_VERIFY(backend.personalActions());
-        QTRY_VERIFY(findItem(window->contentItem(), "androidAppDetails"));
-        QCOMPARE(findItem(window->contentItem(), "androidAppDetails")->property("packageName").toString(), QStringLiteral("org.example.same"));
-        QTRY_VERIFY(findItem(window->contentItem(), "androidPermissionChoice"));
-        saveCapture(*window, "standalone-details");
+        QTRY_COMPARE(backend.selectedProfile(), selected);
+        QTRY_VERIFY(!backend.loading());
+        auto *routes = window->findChild<QObject *>("androidAppsNavigation");
+        QVERIFY(routes);
+        QTRY_VERIFY(!routes->property("linkPending").toBool());
+        if (detail) {
+            QTRY_VERIFY(findItem(window->contentItem(), "androidAppDetails"));
+            QCOMPARE(findItem(window->contentItem(), "androidAppDetails")->property("packageName").toString(), package);
+            QTRY_VERIFY(findItem(window->contentItem(), "androidPermissionChoice"));
+            saveCapture(*window, "standalone-details");
+        } else {
+            QVERIFY(!findItem(window->contentItem(), "androidAppDetails"));
+            QVERIFY(!QFile::exists(temp.filePath("inspect.log")));
+            if (profile == QStringLiteral("work")) {
+                QVERIFY(service.requested.contains(profile));
+                QVERIFY(!backend.personalActions());
+                QCOMPARE(backend.apps().first().toMap().value("label").toString(), QStringLiteral("Work copy"));
+            }
+            if (profile == QStringLiteral("secret")) {
+                QVERIFY(!service.requested.contains(profile));
+                QVERIFY(backend.listError().contains("locked", Qt::CaseInsensitive));
+            }
+        }
     }
 #endif
 };

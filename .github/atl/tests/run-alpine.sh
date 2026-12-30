@@ -21,6 +21,10 @@ apk info -v onii-atl
 install -m 0755 "$(command -v sway)" /usr/local/bin/sway
 mkdir -p "$out"
 apk info -v onii-atl > "$out/package.txt"
+# Use the actual newly installed APK, not the build tree or a second application.
+apk add --no-cache g++ pkgconf qt6-qtbase-dev
+bash "$here/check-installed-standalone.sh" "$here/../../../onii/android-apps" "$(command -v rainbow-android-apps)" \
+  | tee "$out/standalone-cli.txt"
 cd /tmp
 # Bus-activated Android1 must see the same synthetic package root as the headless app manager.
 # This command runs only in the disposable CI container above.

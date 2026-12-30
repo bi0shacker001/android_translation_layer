@@ -19,7 +19,7 @@ Kirigami.ApplicationWindow {
     pageStack.initialPage: AppListPage { backend: Atl; navigation: routes }
     pageStack.columnView.columnResizeMode: pageStack.wideMode ? Kirigami.ColumnView.FixedColumns : Kirigami.ColumnView.SingleColumn
 
-    // The open-file/app route is personal. Wait until Android1 confirms it.
+    // Installation/uninstall remain personal; app info can select an exact profile.
     property bool startHandled: false
     Connections {
         target: Atl
@@ -28,13 +28,18 @@ Kirigami.ApplicationWindow {
     Component.onCompleted: Qt.callLater(openStart)
 
     function openStart() {
-        if (!Atl.personalActions || startHandled)
+        if (startHandled)
+            return
+        if (startApp) {
+            startHandled = true
+            routes.beginAppLink(startProfile, startApp)
+            return
+        }
+        if (!Atl.personalActions)
             return
         startHandled = true
         if (startFile)
             routes.openFile(startFile)
-        else if (startApp)
-            routes.openApp(startApp, false)
         else if (startUninstall)
             routes.openApp(startUninstall, true)
     }
