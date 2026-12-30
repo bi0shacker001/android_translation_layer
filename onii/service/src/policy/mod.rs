@@ -36,6 +36,17 @@ pub fn decide(request: &RequestContext) -> Decision {
     }
 }
 
+/// The service names `Request` accepts (`doc/Profiles.md`).
+pub const SERVICES: &[&str] = &[
+    "atl.intent.send",
+    "atl.intent.view",
+    "atl.intent.start",
+    "atl.clipboard.paste",
+    "atl.file.open",
+    "atl.notification.show",
+    "atl.install",
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,14 +76,3 @@ mod tests {
         }
     }
 }
-
-/// The service names `Request` accepts (`doc/Profiles.md`).
-pub const SERVICES: &[&str] = &[
-    "atl.intent.send",
-    "atl.intent.view",
-    "atl.intent.start",
-    "atl.clipboard.paste",
-    "atl.file.open",
-    "atl.notification.show",
-    "atl.install",
-];
