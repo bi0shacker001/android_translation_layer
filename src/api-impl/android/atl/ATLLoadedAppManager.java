@@ -27,6 +27,10 @@ public final class ATLLoadedAppManager {
 
 	private ATLLoadedAppManager() {}
 
+	public static boolean hasCompatibilityPackage(String name) {
+		return ATLLoadedApp.play_services.contains(name);
+	}
+
 	@Nullable
 	public static PackageParser.Package getPackageFromPackageName(String packageName) {
 		ATLLoadedApp app = ATLLoadedApp.getPrimaryApplication();

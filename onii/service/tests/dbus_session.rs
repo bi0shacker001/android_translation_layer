@@ -649,10 +649,21 @@ fn app_install_requests() {
         "no temporary copy kept"
     );
 
+    // The same package can have independent files in two profiles.
+    let work_file = s.data().join(format!("profiles/work/{TARGET}_/files/state"));
+    let personal_file = s.data().join(format!("{TARGET}_/files/state"));
+    for (file, value) in [(&work_file, "work"), (&personal_file, "personal")] {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, value).unwrap();
+    }
+
     // An update by the same signer, then one by another signer, which is refused before the question.
     assert_eq!(s.request("atl.install", "work", &v2, None).0, "allow");
     assert_eq!(s.installed_version("work", TARGET), Some(2));
     let asked = s.questions();
+    assert_eq!(fs::read_to_string(&work_file).unwrap(), "work");
+    assert_eq!(fs::read_to_string(&personal_file).unwrap(), "personal");
+    assert_eq!(s.installed_version("personal", TARGET), None);
     let r = s.request("atl.install", "work", &forged, None);
     assert_eq!((r.0.as_str(), error_of(&r).as_str()), ("deny", "SignerMismatch"));
     let r = s.request("atl.install", "work", &v1, None);

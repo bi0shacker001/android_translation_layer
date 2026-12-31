@@ -45,6 +45,25 @@ public class InstallerFixture extends Activity {
 
 	private void run() {
 		try {
+			String target = "org.oniirainbow.atlprobe";
+			android.content.pm.PackageInfo direct = getPackageManager().getPackageInfo(target, 0);
+			android.content.pm.ApplicationInfo app = getPackageManager().getApplicationInfo(target, 0);
+			for (android.content.pm.PackageInfo entry : getPackageManager().getInstalledPackages(0)) {
+				if (target.equals(entry.packageName) && direct.versionCode == entry.versionCode
+				    && app.sourceDir.equals(entry.applicationInfo.sourceDir)
+				    && new java.io.File(app.sourceDir).isFile()
+				    && app.dataDir.equals(new java.io.File(System.getenv("ANDROID_APP_DATA_DIR"), target + "_").getAbsolutePath()))
+					marker("PROFILE_INVENTORY_OK");
+			}
+			if ("/etc/pki/java/cacerts".equals(System.getProperty("javax.net.ssl.trustStore"))) {
+				javax.net.ssl.TrustManagerFactory tm = javax.net.ssl.TrustManagerFactory.getInstance(
+				    javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm());
+				tm.init((java.security.KeyStore)null);
+				for (javax.net.ssl.TrustManager manager : tm.getTrustManagers())
+					if (manager instanceof javax.net.ssl.X509TrustManager &&
+					    ((javax.net.ssl.X509TrustManager)manager).getAcceptedIssuers().length > 0)
+						marker("SYSTEM_CA_OK");
+			}
 			marker("CAN_REQUEST_" + getPackageManager().canRequestPackageInstalls());
 			marker("INSTALLER_" + getPackageManager().getInstallerPackageName(getPackageName()));
 			PackageInstaller installer = getPackageManager().getPackageInstaller();

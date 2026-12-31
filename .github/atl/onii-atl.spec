@@ -7,6 +7,7 @@ License: GPL-3.0-only AND LicenseRef-ATL-Bundled-Components
 URL: https://github.com/bi0shacker001/android_translation_layer
 Source0: runtime.tar.gz
 # The Android apps window loads these QML modules at run time.
+Requires: ca-certificates
 Requires: kf6-kirigami kf6-kcmutils qt6-qtdeclarative qt6-qtwayland
 %global debug_package %{nil}
 
@@ -43,7 +44,7 @@ for argument in "$@"; do
     *) break ;;
     esac
 done
-exec /usr/lib64/onii-atl/bin/android-translation-layer -X -Xcompiler:/usr/lib64/onii-atl/bin/dex2oat "$@"
+exec /usr/lib64/onii-atl/bin/android-translation-layer -X -Xcompiler:/usr/lib64/onii-atl/bin/dex2oat -X -Djavax.net.ssl.trustStore=/etc/pki/java/cacerts "$@"
 WRAPPER
 chmod 0755 '%{buildroot}%{_bindir}/android-translation-layer'
 ln -s ../%{_lib}/onii-atl/bin/rainbow-android-apps '%{buildroot}%{_bindir}/rainbow-android-apps'

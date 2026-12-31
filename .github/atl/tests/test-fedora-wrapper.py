@@ -10,7 +10,8 @@ import unittest
 
 SPEC = Path(__file__).resolve().parents[1] / 'onii-atl.spec'
 PRIVATE_BINARY = '/usr/lib64/onii-atl/bin/android-translation-layer'
-JVM_FLAGS = ['-X', '-Xcompiler:/usr/lib64/onii-atl/bin/dex2oat']
+JVM_FLAGS = ['-X', '-Xcompiler:/usr/lib64/onii-atl/bin/dex2oat',
+             '-X', '-Djavax.net.ssl.trustStore=/etc/pki/java/cacerts']
 
 
 class FedoraWrapperTest(unittest.TestCase):

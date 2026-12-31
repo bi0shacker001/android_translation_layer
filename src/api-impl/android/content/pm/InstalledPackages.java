@@ -18,6 +18,19 @@ import java.util.zip.ZipFile;
 final class InstalledPackages {
 	private InstalledPackages() {}
 
+	// Query the same profile inventory as getInstalledPackages without loading
+	// another app's code. Read through on each query so an update is visible.
+	static PackageInfo find(String name, int flags) {
+		if (android.atl.ATLInstallSource.installedApk(name) == null)
+			return null;
+		try {
+			List<PackageInfo> matches = list(flags, name);
+			return matches.isEmpty() ? null : matches.get(0);
+		} catch (IOException e) {
+			throw new IllegalStateException("Cannot read installed package " + name, e);
+		}
+	}
+
 	static List<PackageInfo> list(int flags, String target) throws IOException {
 		List<PackageInfo> result = new ArrayList<>();
 		File dir = ATLPaths.installed_apks_dir;
@@ -37,9 +50,12 @@ final class InstalledPackages {
 				continue;
 			try {
 				PackageInfo info = PackageManager.readArchive(file.getPath(), flags);
-				if (info != null && name.equals(info.packageName + ".apk"))
+				if (info != null && name.equals(info.packageName + ".apk")) {
+					info.applicationInfo.sourceDir = file.getAbsolutePath();
+					info.applicationInfo.publicSourceDir = file.getAbsolutePath();
+					info.applicationInfo.dataDir = new File(ATLPaths.app_data_dir_base, info.packageName + "_").getAbsolutePath();
 					result.add(info);
-				else
+				} else
 					System.err.println("Invalid or mismatched installed APK: " + file);
 			} catch (RuntimeException e) {
 				System.err.println("Cannot parse " + file + ": " + e);

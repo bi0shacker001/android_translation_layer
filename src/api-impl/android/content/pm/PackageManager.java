@@ -1402,6 +1402,11 @@ public class PackageManager {
 			info.signatures = new Signature[] {new Signature(new byte[0])};
 			return info;
 		}
+		if (!ATLLoadedAppManager.hasCompatibilityPackage(packageName)) {
+			PackageInfo installed = InstalledPackages.find(packageName, flags);
+			if (installed != null)
+				return installed;
+		}
 		PackageParser.Package pkg = ATLLoadedAppManager.getPackageFromPackageName(packageName);
 		if (pkg != null) {
 			return PackageParser.generatePackageInfo(pkg, new int[0],
@@ -1606,6 +1611,11 @@ public class PackageManager {
 	                                          int flags) throws NameNotFoundException {
 		if (package_info.packageName.equals(packageName)) {
 			return package_info.applicationInfo;
+		}
+		if (!ATLLoadedAppManager.hasCompatibilityPackage(packageName)) {
+			PackageInfo installed = InstalledPackages.find(packageName, flags);
+			if (installed != null)
+				return installed.applicationInfo;
 		}
 		PackageParser.Package pkg = ATLLoadedAppManager.getPackageFromPackageName(packageName);
 		if (pkg != null) {

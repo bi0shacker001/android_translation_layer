@@ -531,9 +531,11 @@ class Run:
         apk = f'{self.fixtures_dir}/package-installer.apk'
         seen = self.launch('package-installer', apk, 'org.atl.fixtures.packageinstaller.InstallerFixture',
                            90, until='ATL_PKGINSTALLER_COMPLETE')
-        markers = ('CAN_REQUEST_false', 'INSTALLER_null', 'INHERIT_REJECTED', 'SESSION_LISTED',
+        markers = ('PROFILE_INVENTORY_OK', 'CAN_REQUEST_false', 'INSTALLER_null', 'INHERIT_REJECTED', 'SESSION_LISTED',
                    'OFFSET_WRITE_OK', 'SPLIT_REJECTED', 'ABANDON_OK', 'STATUS_SESSION_MATCHES',
                    'STATUS_TERMINAL_2', 'COMPLETE')
+        if self.target == 'fedora45-x86_64':
+            markers += ('SYSTEM_CA_OK',)
         missing = [m for m in markers if 'ATL_PKGINSTALLER_' + m not in seen['log']]
         bad = ('UNEXPECTEDLY', 'STATUS_NOT_TERMINAL_', 'STATUS_NEVER_DELIVERED', 'ATL_PKGINSTALLER_FAILED')
         ok = not missing and not any(m in seen['log'] for m in bad)
@@ -583,6 +585,10 @@ class Run:
                 print('----', flush=True)
                 print('\n'.join(lines[-25:]), flush=True)
                 print('::endgroup::', flush=True)
+            if rid.startswith('app.com.looker.droidify_'):
+                errors = seen['log'].count('SSLHandshakeException')
+                self.row('store.droidify_tls', 'fail' if errors else 'pass',
+                         f'{errors} TLS handshake errors during startup. Catalog contents require separate verification.')
             if not seen['alive']:
                 self.row(rid, 'crashed', f"exit {seen['code']}: {self.tail(seen['log'])}")
             elif not seen['windows']:
