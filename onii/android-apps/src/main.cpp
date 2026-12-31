@@ -36,7 +36,7 @@ int main(int argc, char *argv[])
 	parser.addOption(profileOption);
 	parser.addOption(appOption);
 	parser.addOption(uninstallOption);
-	parser.addPositionalArgument(QStringLiteral("file"), QObject::tr("An .apk file to install."), QStringLiteral("[file.apk]"));
+	parser.addPositionalArgument(QStringLiteral("file"), QObject::tr("An .apk, .xapk, .apkm or .apks file to install."), QStringLiteral("[file]"));
 	parser.process(app);
 
 	// Menu entries call --app/--uninstall PACKAGE --profile ID (src/main-executable/main.c,

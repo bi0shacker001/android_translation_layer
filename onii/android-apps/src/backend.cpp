@@ -82,6 +82,15 @@ QString inventoryError(const QDBusError &error)
 	return Backend::tr("Could not read the Android service. Try again.");
 }
 
+// Bundle files are told apart by name only to word a refusal; the service decides by content.
+bool isBundlePath(const QString &path)
+{
+	for (const char *suffix : {".xapk", ".apkm", ".apks"})
+		if (path.endsWith(QLatin1String(suffix), Qt::CaseInsensitive))
+			return true;
+	return false;
+}
+
 // The sentence for a service error that means the same thing wherever it comes from;
 // empty when the caller has to say it in its own words.
 QString commonError(const QString &name)
@@ -418,7 +427,9 @@ void Backend::inspect(const QString &path)
 			if (!common.isEmpty())
 				emit inspectFailed(path, common);
 			else if (reply.errorName().endsWith(QStringLiteral(".Invalid")))
-				emit inspectFailed(path, tr("This file is not an Android app."));
+				emit inspectFailed(path, isBundlePath(path)
+				                             ? tr("This file is not an Android app. If it is an app bundle, it may be encrypted, which isn't supported.")
+				                             : tr("This file is not an Android app."));
 			else
 				emit inspectFailed(path, tr("Could not read this file: %1")
 				                             .arg(reply.errorMessage().isEmpty() ? tr("unknown error") : reply.errorMessage()));

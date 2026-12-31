@@ -630,6 +630,125 @@ private slots:
 		QCOMPARE(service.lastInstallBytes, tampered); // the service saw the new bytes and refused them
 	}
 
+	// ---- Bundle files (.xapk, .apkm, .apks) ----
+
+	// A synthetic bundle: the fixture reports the JSON as the service's inspection of the set.
+	QString bundle(const QString &name, const QString &verdict, const QJsonObject &extra = {}, int versionCode = 2)
+	{
+		QJsonObject doc{{"packageName", "org.example.app"}, {"label", "Example"}, {"versionName", QString::number(versionCode) + ".0"},
+		                {"versionCode", versionCode}, {"verdict", verdict}, {"signers", QJsonArray{"aa"}},
+		                {"permissions", QJsonArray{}}, {"size", 456},
+		                {"bundle", QJsonObject{{"kind", "xapk"}, {"base", "base.apk"}, {"splits", QJsonArray{"config.en.apk"}},
+		                                       {"dropped", QJsonArray{}}, {"obb", QJsonArray{}}, {"consistentVersions", true}}}};
+		for (auto it = extra.begin(); it != extra.end(); ++it)
+			doc.insert(it.key(), it.value());
+		const QString path = tmp.path() + QStringLiteral("/apks/") + name;
+		write(path, QJsonDocument(doc).toJson(QJsonDocument::Compact));
+		return path;
+	}
+
+	void bundleFileIsInspectedAndInstalledWithItsExactBytes_data()
+	{
+		QTest::addColumn<QString>("name");
+		QTest::newRow("xapk") << QStringLiteral("set.xapk");
+		QTest::newRow("apkm") << QStringLiteral("set.apkm");
+		QTest::newRow("apks") << QStringLiteral("set.apks");
+	}
+
+	void bundleFileIsInspectedAndInstalledWithItsExactBytes()
+	{
+		QFETCH(QString, name);
+		Backend b;
+		ready(b, QStringLiteral("work"));
+		const QString file = bundle(name, "update");
+		const QVariantMap info = inspectOk(b, file);
+		QCOMPARE(info.value("verdict").toString(), QStringLiteral("update"));
+		QCOMPARE(info.value("bundle").toMap().value("splits").toStringList(), QStringList({"config.en.apk"}));
+		QCOMPARE(info.value("apkSha256").toString(), sha256Of(file));
+		QSignalSpy finished(&b, &Backend::installFinished);
+		b.install(file);
+		QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+		QCOMPARE(finished[0][1].toBool(), true);
+		QCOMPARE(service.lastInstallProfile, QStringLiteral("work"));
+		QCOMPARE(service.lastInstallOptions.value("expectedSha256").toString(), sha256Of(file));
+		QCOMPARE(service.lastInstallBytes, read(file));
+		QTRY_VERIFY_WITH_TIMEOUT(!b.loading(), 5000);
+	}
+
+	void unsupportedBundleIsShownWithItsReasonAndNeverInstalled()
+	{
+		Backend b;
+		ready(b);
+		const QString file = bundle("obb.xapk", "unsupported",
+		                            {{"refusal", "This bundle has OBB expansion files, which can't be installed here yet"}});
+		const QVariantMap info = inspectOk(b, file);
+		QCOMPARE(info.value("verdict").toString(), QStringLiteral("unsupported"));
+		QVERIFY(info.value("refusal").toString().contains("OBB"));
+		QSignalSpy finished(&b, &Backend::installFinished);
+		b.install(file);
+		QCOMPARE(finished.size(), 1);
+		QCOMPARE(finished[0][1].toBool(), false);
+		QCOMPARE(service.installCalls, 0);
+	}
+
+	void aBundleThatIsNotReadableSaysItMayBeEncrypted()
+	{
+		Backend b;
+		ready(b);
+		QSignalSpy failed(&b, &Backend::inspectFailed);
+		write(tmp.path() + "/apks/locked bundle.apkm", "PK encrypted");
+		b.inspect(tmp.path() + "/apks/locked bundle.apkm");
+		QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 1, 10000);
+		QVERIFY(failed[0][1].toString().contains("encrypted"));
+		// A plain APK keeps its short sentence.
+		write(tmp.path() + "/apks/plain.apk", "not an app");
+		b.inspect(tmp.path() + "/apks/plain.apk");
+		QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 2, 10000);
+		QCOMPARE(failed[1][1].toString(), QStringLiteral("This file is not an Android app."));
+	}
+
+	void aChangedBundleIsRefusedBeforeAndByTheService()
+	{
+		Backend b;
+		ready(b);
+		QSignalSpy finished(&b, &Backend::installFinished);
+
+		// Replaced by another file after the inspection.
+		const QString swapped = bundle("swapped.xapk", "install");
+		inspectOk(b, swapped);
+		const QString other = bundle("swapped-other.xapk", "install", {}, 3);
+		QVERIFY(QFile::remove(swapped));
+		QVERIFY(QFile::rename(other, swapped));
+		b.install(swapped);
+		QCOMPARE(finished.size(), 1);
+		QCOMPARE(finished[0][1].toBool(), false);
+		QVERIFY(finished[0][2].toString().contains("changed"));
+
+		// Same size and time, other bytes: the service compares the hash and refuses.
+		const QString file = bundle("pinned.xapk", "install");
+		const QDateTime fixed = QDateTime::fromSecsSinceEpoch(1700000000);
+		{
+			QFile f(file);
+			QVERIFY(f.open(QIODevice::ReadWrite));
+			QVERIFY(f.setFileTime(fixed, QFileDevice::FileModificationTime));
+		}
+		inspectOk(b, file);
+		QByteArray tampered = read(file);
+		tampered.replace("config.en.apk", "config.fr.apk");
+		{
+			QFile f(file);
+			QVERIFY(f.open(QIODevice::ReadWrite));
+			QVERIFY(f.write(tampered) == tampered.size());
+			QVERIFY(f.flush());
+			QVERIFY(f.setFileTime(fixed, QFileDevice::FileModificationTime));
+		}
+		b.install(file);
+		QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, 10000);
+		QCOMPARE(finished[1][1].toBool(), false);
+		QVERIFY2(finished[1][2].toString().contains("not the one that was checked"), qPrintable(finished[1][2].toString()));
+		QCOMPARE(service.lastInstallBytes, tampered);
+	}
+
 	// ---- Actions on the exact selected profile ----
 
 	void theSamePackageInTwoProfilesIsAddressedByProfile()

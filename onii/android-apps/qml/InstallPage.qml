@@ -44,6 +44,7 @@ Kirigami.ScrollablePage {
         case "downgrade": return qsTr("Is older than the installed version")
         case "signer-mismatch": return qsTr("Is signed by someone else")
         case "cannot-run": return qsTr("Cannot run on this device")
+        case "unsupported": return qsTr("Cannot be installed here")
         default: return qsTr("Cannot be checked")
         }
     }
@@ -56,7 +57,19 @@ Kirigami.ScrollablePage {
         if (info.verdict === "downgrade")
             return qsTr("This is an older version (%1) than the installed one (%2), so it can't replace it.")
                 .arg(info.versionName).arg(info.installed.versionName)
+        if (info.verdict === "unsupported" && info.refusal)
+            return info.refusal
         return ""
+    }
+
+    // A bundle file is one app made of a base APK and split APKs; say so, and what is left out.
+    function bundleText() {
+        if (!info || !info.bundle)
+            return ""
+        const splits = info.bundle.splits ? info.bundle.splits.length : 0
+        const dropped = info.bundle.dropped ? info.bundle.dropped.length : 0
+        const text = qsTr("%1 file with a base app and %2 add-on parts").arg(String(info.bundle.kind).toUpperCase()).arg(splits)
+        return dropped > 0 ? text + qsTr(" (%1 parts for other processors are left out)").arg(dropped) : text
     }
 
     Component.onCompleted: page.backend.inspect(path)
@@ -207,6 +220,12 @@ Kirigami.ScrollablePage {
                     visible: page.info !== null && page.info.signers.length === 0
                     text: qsTr("Not signed")
                 }
+            }
+            QQC2.Label {
+                Kirigami.FormData.label: qsTr("Contents:")
+                visible: page.info !== null && !!page.info.bundle
+                text: page.bundleText()
+                wrapMode: Text.Wrap
             }
             QQC2.Label {
                 Kirigami.FormData.label: qsTr("Size:")

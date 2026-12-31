@@ -41,6 +41,7 @@ case "$1" in
 --help) echo "  --profile ID   Android profile"; exit 0 ;;
 --inspect) cat "$2"; exit 0 ;;
 --list) echo '[]'; exit 0 ;;
+--unpack-bundle) mkdir "$3/apk" && echo base > "$3/apk/base.apk" && echo en > "$3/apk/config.en.apk"; exit 0 ;;
 esac
 echo "$*" >> "$FAKE_ATL_LOG"
 case " $* " in *" --install "*) exit 0 ;; esac
@@ -445,6 +446,72 @@ fn interface_matches_spec() {
     let (decision, _): (String, std::collections::HashMap<String, zbus::zvariant::OwnedValue>) =
         reply.body().deserialize().unwrap();
     assert_eq!(decision, "deny");
+}
+
+/// Local bundle files (`.xapk`, `.apkm`, `.apks`) through the profile-aware service: the
+/// manager is told what Install will do, OBB and mixed-version sets are refused up front and
+/// again at install, signer and version checks still hold, and the set is replaced as a whole.
+#[test]
+fn native_bundle_install() {
+    let s = Session::start("bundle");
+    const PKG: &str = "org.example.probe";
+    s.ok(&["profile-create", "Work", "work"]);
+    let bundle = |name: &str, version: u32, signer: &str, obb: &[&str], same: bool| -> String {
+        let path = s.root.join("apks").join(name);
+        let doc = serde_json::json!({
+            "version": 1, "packageName": PKG, "label": "Probe",
+            "versionName": format!("{version}.0"), "versionCode": version,
+            "signers": [signer], "abis": [], "cannotRun": null, "verdict": "install",
+            "bundle": {"kind": "xapk", "base": "base.apk", "splits": ["config.en.apk"], "dropped": [],
+                       "obb": obb, "consistentVersions": same}
+        });
+        fs::write(&path, doc.to_string()).unwrap();
+        path.to_string_lossy().into_owned()
+    };
+    let sha = |p: &str| rainbow_android::store::sha256_of(Path::new(p)).unwrap();
+    let installed = s.data().join("profiles/work/_installed_apks_");
+
+    // A supported set is described, pinned to its bytes, and still installable.
+    let v1 = bundle("probe-1.xapk", 1, "aa", &[], true);
+    let inspected = s.json(&["inspect", "work", &v1]);
+    assert_eq!(inspected["verdict"], "install");
+    assert_eq!(inspected["apkSha256"], sha(&v1).as_str());
+    assert!(inspected.get("refusal").is_none());
+
+    // OBB files and splits of other versions are reported unsupported and refused to install.
+    let obb = bundle("probe-obb.apkm", 2, "aa", &["main.1.org.example.probe.obb"], true);
+    let mixed = bundle("probe-mixed.apks", 2, "aa", &[], false);
+    for (file, reason) in [(&obb, "OBB"), (&mixed, "same version")] {
+        let info = s.json(&["inspect", "work", file]);
+        assert_eq!(info["verdict"], "unsupported", "{info}");
+        assert!(info["refusal"].as_str().unwrap().contains(reason), "{info}");
+        s.fails(&["install", "work", file, "--expect-sha256", &sha(file)], reason);
+    }
+    assert!(!installed.join(format!("{PKG}.apk")).exists(), "a refused set installs nothing");
+
+    // Install only the bytes that were inspected.
+    s.fails(&["install", "work", &v1, "--expect-sha256", &sha(&obb)], "Invalid");
+    s.ok(&["install", "work", &v1, "--expect-sha256", &sha(&v1)]);
+    assert!(installed.join(format!("{PKG}.apk")).is_file());
+    assert!(installed.join(format!("{PKG}.splits/config.en.apk")).is_file());
+    let record: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(s.data().join(format!("profiles/work/_registry_/{PKG}.json"))).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(record["bundleSha256"], sha(&v1).as_str());
+    assert_eq!(record["apkSha256"], sha(&installed.join(format!("{PKG}.apk")).to_string_lossy()).as_str());
+
+    // Signer and downgrade checks apply to a bundle exactly as to an APK, and change nothing.
+    let other = bundle("probe-other.xapk", 3, "bb", &[], true);
+    s.fails(&["install", "work", &other, "--expect-sha256", &sha(&other)], "SignerMismatch");
+    let before = fs::read(installed.join(format!("{PKG}.splits/config.en.apk"))).unwrap();
+    let plain = s.apk("probe-plain.apk", 5, "aa");
+    s.ok(&["install", "work", &plain]);
+    assert!(!installed.join(format!("{PKG}.splits")).exists(), "a single APK replaces the whole set");
+    assert_eq!(before, b"en\n");
+    let old = bundle("probe-old.xapk", 4, "aa", &[], true);
+    s.fails(&["install", "work", &old, "--expect-sha256", &sha(&old)], "Downgrade");
+    assert!(!installed.join(format!("{PKG}.splits")).exists());
 }
 
 // ---- atl.install: an installed app asks to install one APK in its own profile ----

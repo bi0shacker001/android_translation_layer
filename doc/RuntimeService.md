@@ -59,7 +59,7 @@ caller learns at once that it is newer than the service.
 
 | Method | Does |
 |---|---|
-| `Inspect(profile, fd) → s` | `--inspect` JSON, with `installed` read from that profile, plus `apkSha256` and `apkSize` (the bytes the service read) and `profile`. `Paused` or `Locked` for a profile that is not active. |
+| `Inspect(profile, fd) → s` | `--inspect` JSON, with `installed` read from that profile, plus `apkSha256` and `apkSize` (the bytes the service read) and `profile`. A set that `Install` would refuse (OBB files, splits of other versions, a lone split, a base that needs its splits) gets `"verdict": "unsupported"` and a `refusal` sentence; a bundle file works like an APK (`.xapk`, `.apkm`, `.apks`, detected by content). `Paused` or `Locked` for a profile that is not active. |
 | `Install(profile, fd, options) → operation` | Installs or updates. `options`: `source` (s: `file`, `link`, `catalog:<id>`, `app:<package>`), `confirmed` (b, true only after the caller showed the install confirmation), `expectedSha256` (s, optional: the `apkSha256` of the inspection; other bytes fail with `Invalid` before ATL sees them). Refuses `signer-mismatch`, `downgrade` and `cannot-run` with the error of that name. |
 | `InstallExisting(profile, from_profile, package) → operation` | Installs the same APK (store link, same signer) into another profile, data separate. |
 | `Uninstall(profile, package, keep_data)` | As `--uninstall`, in that profile, which must be active. Stops the app and waits up to 5 s for it to end (`Busy` if it did not). |

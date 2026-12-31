@@ -47,7 +47,12 @@ the first-build plan in its comments.
 - Per-app settings edit the files ATL reads, as specified in `doc/PackageState.md`:
   permission answers in `_registry_/<package>.grants.json` and the WebView list in
   `~/.config/atl/webview-allowlist`.
-- `rainbow-android-apps` opens the list; `rainbow-android-apps FILE.apk` opens the install
+- Add from file takes an `.apk` or a local app bundle (`.xapk`, `.apkm`, `.apks`; the service
+  recognises a bundle by content, `doc/PackageState.md` "App bundles"). A bundle goes through the
+  same pinned inspection, signer and version checks and one atomic install as an APK. Bundles
+  with OBB files or splits of other versions come back from `Inspect` as `unsupported` with a
+  reason and are not offered; an encrypted bundle is not readable and is reported as such.
+- `rainbow-android-apps` opens the list; `rainbow-android-apps FILE` (an APK or a bundle) opens the install
   confirm; `--app PACKAGE` opens an app's page; `--uninstall PACKAGE` asks to remove it. Both
   take `--profile ID` (default `personal`), which is what every menu entry's App info and
   Uninstall actions pass. When that profile is missing, paused or locked, or the app isn't

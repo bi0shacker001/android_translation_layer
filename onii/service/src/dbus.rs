@@ -578,6 +578,12 @@ impl Service {
         info.insert("apkSha256".into(), incoming.sha256.clone().into());
         info.insert("apkSize".into(), incoming.size.into());
         info.insert("profile".into(), profile.clone().into());
+        // A set `Install` would refuse (OBB files, mixed versions, a lone split) is reported
+        // here too, so a manager never offers it: `verdict` "unsupported" and its `refusal`.
+        if let Err(Error::Invalid(reason)) = crate::splits::check(&info) {
+            info.insert("verdict".into(), "unsupported".into());
+            info.insert("refusal".into(), reason.into());
+        }
         Ok(to_json_string(&Json::Object(info)))
     }
 

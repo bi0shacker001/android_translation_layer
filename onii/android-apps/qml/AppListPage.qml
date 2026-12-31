@@ -163,7 +163,7 @@ Kirigami.ScrollablePage {
     FileDialog {
         id: fileDialog
         title: qsTr("Choose an Android app")
-        nameFilters: [qsTr("Android apps (*.apk)")]
+        nameFilters: [qsTr("Android apps (*.apk *.xapk *.apkm *.apks)"), qsTr("All files (*)")]
         onAccepted: page.navigation.openFile(page.backend.urlToPath(selectedFile))
     }
 }

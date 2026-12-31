@@ -103,7 +103,9 @@ Android app.
 - `installed` is present when the package is installed.
 - `verdict` is one of `install`, `update`, `reinstall`, `downgrade`,
   `signer-mismatch` (different or no signers than the installed copy) or `cannot-run`.
-  A manager must refuse `signer-mismatch` and `downgrade`.
+  A manager must refuse `signer-mismatch` and `downgrade`. The runtime service adds
+  `unsupported` (with a `refusal` sentence) for a set it will not install, such as a bundle
+  with OBB files; see "App bundles".
 
 ## `--list`
 

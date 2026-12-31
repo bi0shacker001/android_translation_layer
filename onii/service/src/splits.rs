@@ -39,10 +39,14 @@ pub fn check(info: &Map<String, Value>) -> Result<()> {
         }
     }
     if let Some(bundle) = info.get("bundle") {
-        if !bundle.get("obb").and_then(Value::as_array).is_some_and(Vec::is_empty)
-            || !bundle.get("consistentVersions").and_then(Value::as_bool).unwrap_or(false)
-        {
-            return Err(Error::Invalid("Expected a same-version APK set without expansion files".into()));
+        // An absent or malformed list is not proof that there are no expansion files.
+        if !bundle.get("obb").and_then(Value::as_array).is_some_and(Vec::is_empty) {
+            return Err(Error::Invalid(
+                "This bundle has OBB expansion files, which can't be installed here yet".into(),
+            ));
+        }
+        if !bundle.get("consistentVersions").and_then(Value::as_bool).unwrap_or(false) {
+            return Err(Error::Invalid("The APKs in this bundle are not all the same version".into()));
         }
     }
     Ok(())
