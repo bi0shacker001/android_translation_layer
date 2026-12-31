@@ -682,22 +682,15 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 
 	dex_install_dir = dex_directory();
 
-	char *app_data_dir_base = getenv("ANDROID_APP_DATA_DIR");
-	if (!app_data_dir_base) {
-		const char *user_data_dir = g_get_user_data_dir();
-		if (user_data_dir) {
-			app_data_dir_base = g_strdup_printf("%s/android_translation_layer", user_data_dir);
-			ret = mkdir(app_data_dir_base, DEFFILEMODE | S_IXUSR | S_IXGRP | S_IXOTH);
-			if (ret) {
-				if (errno != EEXIST) {
-					fprintf(stderr, "error: ANDROID_APP_DATA_DIR not set, and the default directory (%s) couldn't be created (error: %s)\n", app_data_dir_base, strerror(errno));
-					exit(1);
-				}
-			}
-		} else {
-			fprintf(stderr, "error: ANDROID_APP_DATA_DIR not set, and HOME is not set either so we can't construct the default path\n");
-			exit(1);
-		}
+	// Android1 passes the profile base even on the first install. Neither
+	// that directory nor the desktop's XDG data home need exist yet.
+	const char *configured_base = g_getenv("ANDROID_APP_DATA_DIR");
+	g_autofree char *app_data_dir_base = configured_base && *configured_base
+		? g_strdup(configured_base)
+		: g_build_filename(g_get_user_data_dir(), "android_translation_layer", NULL);
+	if (g_mkdir_with_parents(app_data_dir_base, 0700) != 0) {
+		fprintf(stderr, "can't create app data base %s (%s)\n", app_data_dir_base, strerror(errno));
+		exit(1);
 	}
 
 	// Installed APKs are named <package>.apk. Keep standalone APKs keyed

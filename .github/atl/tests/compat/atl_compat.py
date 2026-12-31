@@ -12,6 +12,7 @@ Writes results.json, summary.md, screenshots and logs to the output directory an
 exits 1 only when a result is worse than tests/compat/expected-<target>.json.
 """
 import argparse
+import tempfile
 import glob
 import json
 import os
@@ -74,7 +75,6 @@ class Run:
         wayland = os.path.basename([s for s in sockets if not s.endswith('.lock')][0])
         home = '/tmp/home'
         os.makedirs(home, exist_ok=True)
-        # ATL creates its default data directory, but not one named by ANDROID_APP_DATA_DIR.
         os.makedirs(self.data, exist_ok=True)
         self.env.update(XDG_RUNTIME_DIR=xdg, WAYLAND_DISPLAY=wayland, SWAYSOCK=ipc[0],
                         GDK_BACKEND='wayland', LIBGL_ALWAYS_SOFTWARE='1', HOME=home,
@@ -161,6 +161,22 @@ class Run:
         probe = f'{self.fixtures_dir}/atl-probe.apk'
         peer = next(f for f in fixtures if f['file'] == 'AdaptiveIconDemo.apk')
         self.peer = peer['package']
+        # Exercise first installs before either the profile base or XDG home exists.
+        for mode in ('configured', 'xdg'):
+            with tempfile.TemporaryDirectory() as root:
+                xdg = f'{root}/session/data'
+                env = dict(self.env, XDG_DATA_HOME=xdg)
+                env.pop('ATL_DATA_ROOT', None)
+                env.pop('ANDROID_APP_DATA_DIR', None)
+                base = f'{xdg}/android_translation_layer'
+                if mode == 'configured':
+                    base = f'{root}/custom/profile/data'
+                    env['ANDROID_APP_DATA_DIR'] = base
+                result = subprocess.run([ATL, '--install-internal', probe], env=env,
+                                        capture_output=True, text=True, timeout=120)
+                ok = result.returncode == 0 and os.path.isfile(f'{base}/_installed_apks_/{PROBE_PKG}.apk')
+                self.row(f't1.first_install_{mode}', 'pass' if ok else 'fail',
+                         'created missing parents' if ok else self.tail(result.stdout + result.stderr))
         installed = f'{self.data}/_installed_apks_'
         for label, apk, pkg in (('probe', probe, PROBE_PKG), ('peer', f"{self.fixtures_dir}/{peer['file']}", self.peer),
                                 ('v2_peer', f'{self.fixtures_dir}/atl-probe-peer.apk', PROBE_PKG + '.peer')):
