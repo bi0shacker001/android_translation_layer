@@ -314,6 +314,8 @@ final class ApkInspector {
 			if (bundle != null) {
 				json.name("bundle").beginObject();
 				json.name("kind").value(bundle.kind);
+				json.name("base").value(bundle.apks.get(0).getName());
+				json.name("consistentVersions").value(bundle.consistentVersions);
 				json.name("splits").beginArray();
 				for (int i = 1; i < bundle.apks.size(); i++)
 					json.value(bundle.apks.get(i).getName());

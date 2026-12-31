@@ -16,6 +16,7 @@ pub mod packages;
 pub mod paths;
 pub mod profiles;
 pub mod settings;
+pub mod splits;
 pub mod store;
 pub mod timefmt;
 

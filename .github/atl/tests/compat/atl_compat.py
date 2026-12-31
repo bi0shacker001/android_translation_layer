@@ -646,7 +646,7 @@ class Run:
         seen = self.launch('package-installer', apk, 'org.atl.fixtures.packageinstaller.InstallerFixture',
                            90, until='ATL_PKGINSTALLER_COMPLETE')
         markers = ('PROFILE_INVENTORY_OK', 'CAN_REQUEST_false', 'INSTALLER_null', 'INHERIT_REJECTED', 'SESSION_LISTED',
-                   'OFFSET_WRITE_OK', 'SPLIT_REJECTED', 'ABANDON_OK', 'STATUS_SESSION_MATCHES',
+                   'OFFSET_WRITE_OK', 'SPLIT_STAGED', 'ABANDON_OK', 'STATUS_SESSION_MATCHES',
                    'STATUS_TERMINAL_2', 'COMPLETE')
         if self.target == 'fedora45-x86_64':
             markers += ('SYSTEM_CA_OK',)

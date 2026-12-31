@@ -142,11 +142,12 @@ public class InstallerFixture extends Activity {
 				n = in.read(back);
 			}
 			marker(n == 4 && new String(back, 0, n, "US-ASCII").equals("ABXY") ? "OFFSET_WRITE_OK" : "OFFSET_WRITE_WRONG");
-			try {
-				session.openWrite("split.apk", 0, -1).close();
-				marker("SPLIT_ACCEPTED_UNEXPECTEDLY");
-			} catch (IOException expected) {
-				marker("SPLIT_REJECTED");
+			try (OutputStream split = session.openWrite("split.apk", 0, 1)) {
+				split.write(42);
+			}
+			try (InputStream split = session.openRead("split.apk"); InputStream base = session.openRead("base.apk")) {
+				marker(split.read() == 42 && base.read() == 'A' && session.getNames().length == 2
+				       ? "SPLIT_STAGED" : "SPLIT_WRONG");
 			}
 
 			int abandoned = installer.createSession(new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL));
