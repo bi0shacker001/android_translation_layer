@@ -17,3 +17,12 @@ org.happysanta.gd_29.apk 0786257ce7e5bd3a3777372bf75fb2ade287ac892fffe16bfaf3ca9
 sample_sdl2_app.apk ec96452a71bedb47f0d3f4a8ddacb8abaed17bd11e04eeb7fe2f99f982850ffd
 sample_unity_app.apk fc54f426925b284c23056fca7b9f23e30c0ce693335331c9723e9bf78f8e8c20 LINKER_DIE_AT_RUNTIME=
 views_widgets_samples_flower_finder.apk 2bbdec43f1c3d8208a07d6f7c770c6019f9e84f3d3c23a01b45c4b5ce59ec9d8
+
+# Official F-Droid store clients (started to their manifest launcher, no account sign-in).
+# "url FILE URL" gives a file's own download location instead of the upstream test-app repository.
+# "only=TARGET[,TARGET]" limits a file to those targets (see the results' target name); the other targets skip it.
+# The row ids are new, so they never count as worse than expected until a real run is recorded in expected-*.json.
+url com.looker.droidify_790.apk https://f-droid.org/repo/com.looker.droidify_790.apk
+url com.aurora.store_76.apk https://f-droid.org/repo/com.aurora.store_76.apk
+com.looker.droidify_790.apk fb9a3df69ec91ca05890778c5b9dadf0f35198d781732416e37cd9a4308030a7 only=fedora45-x86_64
+com.aurora.store_76.apk fd9c75d90d0f4a7c132b9b4a5a2cf1992a45e03b8d8ff988b7dcfbc0db2c4d11 only=fedora45-x86_64

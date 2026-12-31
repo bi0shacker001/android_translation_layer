@@ -27,7 +27,21 @@ static void on_network_changed(GNetworkMonitor *self, gboolean network_available
 		(*env)->ExceptionDescribe(env);
 }
 
-JNIEXPORT void JNICALL Java_android_net_ConnectivityManager_registerNetworkCallback(JNIEnv *env, jobject this, jobject request, jobject callback)
+// Runs when the handler is disconnected: releases the callback reference taken at registration.
+static void release_callback(gpointer callback, GClosure *closure)
 {
-	g_signal_connect(g_network_monitor_get_default(), "network-changed", G_CALLBACK(on_network_changed), _REF(callback));
+	JNIEnv *env = get_jni_env();
+	_UNREF((jobject)callback);
+}
+
+// Returns the signal handler id, which the caller keeps to unregister exactly this registration.
+JNIEXPORT jlong JNICALL Java_android_net_ConnectivityManager_nativeRegisterNetworkCallback(JNIEnv *env, jobject this, jobject request, jobject callback)
+{
+	return (jlong)g_signal_connect_data(g_network_monitor_get_default(), "network-changed", G_CALLBACK(on_network_changed), _REF(callback), release_callback, 0);
+}
+
+JNIEXPORT void JNICALL Java_android_net_ConnectivityManager_nativeUnregisterNetworkCallback(JNIEnv *env, jobject this, jlong handler_id)
+{
+	if (handler_id)
+		g_signal_handler_disconnect(g_network_monitor_get_default(), (gulong)handler_id);
 }

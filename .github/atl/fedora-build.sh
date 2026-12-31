@@ -81,6 +81,7 @@ cc -Wall -Wextra -Werror tests/ime-surrounding/surrounding-text.c \
 "$work/ime-surrounding-text"
 "$JAVA_HOME/bin/java" --class-path "$work/atl-build/src/api-impl/hax.jar" ci/fedora/NotificationChannelBubblesTest.java
 "$JAVA_HOME/bin/java" --class-path "$work/atl-build/src/api-impl/hax.jar" ci/fedora/ShortcutCapacityTest.java
+"$JAVA_HOME/bin/java" --class-path "$work/atl-build/src/api-impl/hax.jar" ci/fedora/NetworkCallbackApiTest.java
 meson install -C "$work/atl-build" --no-rebuild
 test -x "$prefix/bin/android-translation-layer"
 readelf -h "$prefix/bin/android-translation-layer"

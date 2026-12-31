@@ -291,9 +291,12 @@ static gboolean write_own_launcher(const char *base, const char *package, const 
 	g_string_append_printf(out, "StartupWMClass=%s\n"
 	                            "X-Rainbow-Android-App=true\n",
 	                       launch_id);
-	// The Android apps window has no profile option yet (tracker #1019 P5), so its actions are personal-only.
+	// The Android apps window opens a profile's app page with --profile; its uninstall flow stays personal-only.
 	if (!atl_profile_is_personal())
-		g_string_append_printf(out, "X-Rainbow-Android-Profile=%s\n", atl_profile_id());
+		g_string_append_printf(out, "X-Rainbow-Android-Profile=%s\n"
+		                            "Actions=app-info;\n"
+		                            "\n[Desktop Action app-info]\nName=App info\nExec=rainbow-android-apps --app %s --profile %s\n",
+		                       atl_profile_id(), package, atl_profile_id());
 	else
 		g_string_append_printf(out, "Actions=app-info;uninstall;\n"
 		                            "\n[Desktop Action app-info]\nName=App info\nExec=rainbow-android-apps --app %s\n"
@@ -1026,14 +1029,16 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 			g_string_append_printf(exec_cmd, "-h %d ", d->window_height);
 		g_string_append_printf(exec_cmd, "%s", g_file_peek_path(dest));
 
-		gboolean dbus_activatable = install_dbus_service_file(launch_id, exec_cmd->str);
+		// The service file stays so a bus activation by name still starts the app, but the menu entry must not
+		// ask launchers to activate through D-Bus: the application is NON_UNIQUE, so it never exports
+		// org.freedesktop.Application, and KDE reports the failed Activate/ActivateAction call (menu click
+		// and every desktop action) instead of falling back to Exec.
+		install_dbus_service_file(launch_id, exec_cmd->str);
 
 		GString *desktop_entry = g_string_new("[Desktop Entry]\n"
 		                                      "Type=Application\n"
 		                                      "StartupNotify=true\n"
 		                                      "X-Purism-FormFactor=Workstation;Mobile;\n");
-		if (dbus_activatable)
-			g_string_append(desktop_entry, "DBusActivatable=true\n");
 		g_string_append_printf(desktop_entry, "Exec=%s --uri %%u\n", exec_cmd->str);
 		g_string_free(exec_cmd, TRUE);
 		if (supported_mime_types)

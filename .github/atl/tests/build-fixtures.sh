@@ -112,17 +112,26 @@ python3 - "$here/compat/fixtures.txt" "$out" "$bt/aapt2" "$commit" <<'PY'
 import hashlib, json, re, subprocess, sys, urllib.request, zipfile
 spec, out, aapt2, commit = sys.argv[1:]
 fixtures = []
+urls = {}
+for line in open(spec):
+    parts = line.split()
+    if len(parts) == 3 and parts[0] == 'url':
+        if not parts[2].startswith('https://'):
+            sys.exit(f"{parts[1]}: download URL must be https")
+        urls[parts[1]] = parts[2]
 for line in open(spec):
     line = line.strip()
-    if not line or line.startswith('#') or line.startswith('commit '):
+    if not line or line.startswith('#') or line.startswith('commit ') or line.startswith('url '):
         continue
     parts = line.split()
     name, digest, env = parts[0], parts[1], parts[2:]
+    only = [t for e in env if e.startswith('only=') for t in e[5:].split(',')]
+    env = [e for e in env if not e.startswith('only=')]
     path = f"{out}/{name}"
     if digest == '-':
         pass  # built above
     else:
-        url = f"https://gitlab.com/android_translation_layer/atl_test_apks/-/raw/{commit}/{name}"
+        url = urls.get(name) or f"https://gitlab.com/android_translation_layer/atl_test_apks/-/raw/{commit}/{name}"
         for attempt in range(3):
             try:
                 urllib.request.urlretrieve(url, path)
@@ -142,7 +151,7 @@ for line in open(spec):
         'file': name, 'package': pkg,
         'activity': act.group(1) if act else None,
         'label': label.group(1) if label else pkg,
-        'abis': abis, 'env': dict(e.split('=', 1) for e in env),
+        'abis': abis, 'env': dict(e.split('=', 1) for e in env), 'only': only,
     })
 json.dump(fixtures, open(f"{out}/fixtures.json", 'w'), indent=1)
 print(json.dumps(fixtures, indent=1))

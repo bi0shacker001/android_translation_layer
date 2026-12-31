@@ -420,7 +420,8 @@ class Run:
         text = open(entry).read() if os.path.isfile(entry) else ''
         ok = (code == 0 and f'--gapplication-app-id {pkg}.p_work ' in text and ' ATL_PROFILE=work ' in text
               and f'StartupWMClass={pkg}.p_work\n' in text and 'X-Rainbow-Android-Profile=work\n' in text
-              and re.search(r'^Name=.+ \(Work\)$', text, re.M) is not None and 'Desktop Action uninstall' not in text)
+              and re.search(r'^Name=.+ \(Work\)$', text, re.M) is not None and 'Desktop Action uninstall' not in text
+              and f'Exec=rainbow-android-apps --app {pkg} --profile work\n' in text and 'Actions=app-info;\n' in text)
         self.row('t1.profile_menu_entry', 'pass' if ok else 'fail',
                  f'{os.path.basename(entry)} written' if ok else f'exit {code} entry={bool(text)}: {self.tail(out + err)} {text[:200]!r}')
         code, out, err = self.cli(['--profile', 'work', '--uninstall', pkg])
@@ -445,6 +446,8 @@ class Run:
         text = open(entry).read() if os.path.isfile(entry) else ''
         icon = re.search(r'^Icon=(.+)$', text, re.M)
         ok = (code == 0 and 'X-Rainbow-Android-App=true' in text and f'--gapplication-app-id {pkg} ' in text
+              and 'DBusActivatable' not in text and 'Exec=' in text
+              and f'Exec=rainbow-android-apps --app {pkg}\n' in text and f'Exec=rainbow-android-apps --uninstall {pkg}\n' in text
               and icon and os.path.isfile(icon.group(1)) and os.path.getsize(icon.group(1)) > 0)
         self.row('t1.menu_entry', 'pass' if ok else 'fail',
                  f"{os.path.basename(entry)} with icon {os.path.basename(icon.group(1))}" if ok
@@ -562,6 +565,8 @@ class Run:
             if fx['file'].startswith('atl-probe'):
                 continue
             rid = 'app.' + fx['file'][:-4]
+            if fx.get('only') and self.target not in fx['only']:
+                continue  # pinned for another target only
             if fx['abis'] and HOST_ABI not in fx['abis']:
                 self.row(rid, 'no-native-code', f"ships {', '.join(fx['abis'])}, not {HOST_ABI}")
                 continue
