@@ -12,6 +12,8 @@ Writes results.json, summary.md, screenshots and logs to the output directory an
 exits 1 only when a result is worse than tests/compat/expected-<target>.json.
 """
 import argparse
+import zipfile
+import hashlib
 import tempfile
 import glob
 import json
@@ -437,6 +439,42 @@ class Run:
         code = self.cli(['--profile', 'held', '--list'])[0]
         self.row('t1.profile_paused', 'pass' if code == 3 else 'fail', f'exit code {code}, want 3')
 
+    def t1_service_splits(self):
+        """Use the packaged CLI and D-Bus service with the actual signed split fixture."""
+        pkg = PROBE_PKG + '.bundle'
+        installed = f'{self.data}/_installed_apks_/{pkg}'
+        ctl = ['rainbow-android-ctl']
+        with tempfile.TemporaryDirectory() as root:
+            archive = f'{root}/session.apks'
+            base = f'{root}/renamed-download.apk'
+            with zipfile.ZipFile(f'{self.fixtures_dir}/atl-probe-bundle.xapk') as src:
+                apk = src.read(pkg + '.apk')
+                split = src.read('config.en.apk')
+            with open(base, 'wb') as out:
+                out.write(apk)
+            with zipfile.ZipFile(archive, 'w') as out:
+                out.writestr('base.apk', apk)
+                out.writestr('part1.apk', split)
+            with open(archive, 'rb') as stream:
+                approved = hashlib.sha256(stream.read()).hexdigest()
+            def call(*args):
+                return subprocess.run(ctl + list(args), env=self.env, capture_output=True, text=True, timeout=180)
+            first = call('install', 'personal', archive, '--expect-sha256', approved)
+            ok = first.returncode == 0
+            if ok:
+                with open(f'{self.data}/_registry_/{pkg}.json') as stream:
+                    record = json.load(stream)
+                ok = (record.get('bundleSha256') == approved and
+                      record.get('apkSha256') == hashlib.sha256(apk).hexdigest())
+                with open(installed + '.splits/part1.apk', 'rb') as stream:
+                    ok = ok and stream.read() == split
+                second = call('install', 'personal', base)
+                ok = ok and second.returncode == 0 and not os.path.exists(installed + '.splits')
+                removed = call('uninstall', 'personal', pkg)
+                ok = ok and removed.returncode == 0
+            self.row('t1.service_splits', 'pass' if ok else 'fail',
+                     'split set installed and replaced' if ok else self.tail(first.stdout + first.stderr))
+
     def t1_menu_entry(self):
         """--install --no-portal writes the menu entry and icon itself; --uninstall removes them."""
         pkg = self.peer
@@ -640,7 +678,7 @@ def main():
     run.start_sway()
     try:
         for step in (lambda: run.t1_install(fixtures), lambda: run.t1_inspect(fixtures), run.t2_probe, run.t2_permission_prompt,
-                     run.t1_bundle, run.t1_profiles, run.t1_menu_entry, run.t4_manager, run.t4_package_installer, run.t1_uninstall, lambda: run.t3_apps(fixtures)):
+                     run.t1_bundle, run.t1_service_splits, run.t1_profiles, run.t1_menu_entry, run.t4_manager, run.t4_package_installer, run.t1_uninstall, lambda: run.t3_apps(fixtures)):
             try:
                 step()
             except Exception as e:

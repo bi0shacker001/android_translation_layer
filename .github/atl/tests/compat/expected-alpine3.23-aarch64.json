@@ -92,6 +92,7 @@
   "t1.first_install_configured": "pass",
   "t1.first_install_xdg": "pass",
   "t1.install_probe": "pass",
+  "t1.service_splits": "pass",
   "t1.install_v2_peer": "pass",
   "t1.list": "pass",
   "t1.list_after_uninstall": "pass",
