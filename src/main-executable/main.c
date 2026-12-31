@@ -496,7 +496,7 @@ static JNIEnv *cli_vm(char **base_out, int *output)
 {
 	const char *configured = g_getenv("ANDROID_APP_DATA_DIR");
 	char *base = configured && *configured ? g_canonicalize_filename(configured, NULL) :
-	                       g_build_filename(g_get_user_data_dir(), "android_translation_layer", NULL);
+	                       g_build_filename(g_get_home_dir(), ".local", "share", "android_translation_layer", NULL);
 	app_data_dir = g_strconcat(base, "/", NULL);
 	*base_out = base;
 	*output = dup(STDOUT_FILENO);
@@ -687,7 +687,7 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 	const char *configured_base = g_getenv("ANDROID_APP_DATA_DIR");
 	g_autofree char *app_data_dir_base = configured_base && *configured_base
 		? g_strdup(configured_base)
-		: g_build_filename(g_get_user_data_dir(), "android_translation_layer", NULL);
+		: g_build_filename(g_get_home_dir(), ".local", "share", "android_translation_layer", NULL);
 	if (g_mkdir_with_parents(app_data_dir_base, 0700) != 0) {
 		fprintf(stderr, "can't create app data base %s (%s)\n", app_data_dir_base, strerror(errno));
 		exit(1);

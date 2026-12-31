@@ -211,7 +211,7 @@ QString Backend::dataBase() const
 	const QString configured = qEnvironmentVariable("ANDROID_APP_DATA_DIR");
 	if (!configured.isEmpty())
 		return QDir::cleanPath(QDir(configured).absolutePath());
-	return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/android_translation_layer");
+	return QDir::home().filePath(QStringLiteral(".local/share/android_translation_layer"));
 }
 
 QString Backend::registryDir() const { return dataBase() + QStringLiteral("/_registry_"); }

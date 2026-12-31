@@ -232,7 +232,7 @@ static void parse_mock_env(void)
 	if (!env || !*env) {
 		const char *base = getenv("ANDROID_APP_DATA_DIR");
 		char *path = base && *base ? g_build_filename(base, "_sensors_", "mock_location", NULL)
-		                           : g_build_filename(g_get_user_data_dir(), "android_translation_layer", "_sensors_", "mock_location", NULL);
+		                           : g_build_filename(g_get_home_dir(), ".local", "share", "android_translation_layer", "_sensors_", "mock_location", NULL);
 		from_file = read_file(path);
 		g_free(path);
 	}

@@ -165,16 +165,17 @@ class Run:
         for mode in ('configured', 'xdg'):
             with tempfile.TemporaryDirectory() as root:
                 xdg = f'{root}/session/data'
-                env = dict(self.env, XDG_DATA_HOME=xdg)
+                env = dict(self.env, HOME=root, XDG_DATA_HOME=xdg)
                 env.pop('ATL_DATA_ROOT', None)
                 env.pop('ANDROID_APP_DATA_DIR', None)
-                base = f'{xdg}/android_translation_layer'
+                base = f'{root}/.local/share/android_translation_layer'
                 if mode == 'configured':
                     base = f'{root}/custom/profile/data'
                     env['ANDROID_APP_DATA_DIR'] = base
                 result = subprocess.run([ATL, '--install-internal', probe], env=env,
                                         capture_output=True, text=True, timeout=120)
                 ok = result.returncode == 0 and os.path.isfile(f'{base}/_installed_apks_/{PROBE_PKG}.apk')
+                ok = ok and not os.path.exists(f'{xdg}/android_translation_layer')
                 self.row(f't1.first_install_{mode}', 'pass' if ok else 'fail',
                          'created missing parents' if ok else self.tail(result.stdout + result.stderr))
         installed = f'{self.data}/_installed_apks_'

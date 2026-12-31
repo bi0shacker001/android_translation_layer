@@ -5,7 +5,10 @@ writes them (ATL itself, an installer service, a settings page) follows this fil
 change it here first. Tracked in mytop-project/tracker#1007.
 
 All paths are under the data base: `$ANDROID_APP_DATA_DIR`, default
-`~/.local/share/android_translation_layer/`.
+`~/.local/share/android_translation_layer/`. Changing desktops or XDG_DATA_HOME does not change this
+root. Desktop menu entries still follow XDG_DATA_HOME. Existing custom XDG trees are left intact.
+To reuse one, set ANDROID_APP_DATA_DIR to the old android_translation_layer directory for both the
+session service and clients. Do not merge profile trees while ATL is running.
 
 With Android profiles (`doc/Profiles.md`), every per-package path below is relative to
 the **profile base**: the data base itself for the `personal` profile, and

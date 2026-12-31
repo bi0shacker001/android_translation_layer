@@ -6,12 +6,13 @@ use std::path::{Path, PathBuf};
 
 pub const PERSONAL: &str = "personal";
 
-/// The data base: `$ANDROID_APP_DATA_DIR`, else `$XDG_DATA_HOME/android_translation_layer`.
+/// The data base: `$ANDROID_APP_DATA_DIR`, else `~/.local/share/android_translation_layer`.
 pub fn data_base() -> PathBuf {
     if let Some(dir) = std::env::var_os("ANDROID_APP_DATA_DIR").filter(|d| !d.is_empty()) {
         return PathBuf::from(dir);
     }
-    xdg_data_home().join("android_translation_layer")
+    let home = std::env::var_os("HOME").filter(|h| !h.is_empty()).expect("HOME required for ATL data");
+    PathBuf::from(home).join(".local/share/android_translation_layer")
 }
 
 pub fn xdg_data_home() -> PathBuf {

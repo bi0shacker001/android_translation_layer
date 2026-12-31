@@ -233,7 +233,7 @@ static char *data_root(void)
 	const char *configured = g_getenv("ANDROID_APP_DATA_DIR");
 	if (configured && *configured)
 		return g_canonicalize_filename(configured, NULL);
-	return g_build_filename(g_get_user_data_dir(), "android_translation_layer", NULL);
+	return g_build_filename(g_get_home_dir(), ".local", "share", "android_translation_layer", NULL);
 }
 
 /* Takes "--profile ID" / "--profile=ID" out of argv. Returns the value, or NULL. */
