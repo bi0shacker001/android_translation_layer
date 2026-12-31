@@ -131,6 +131,17 @@ private Q_SLOTS:
         QCoreApplication::addLibraryPath(qEnvironmentVariable("ATL_KCM_PLUGIN_ROOT"));
         const auto metadata = KPluginMetaData::findPluginById(pluginNamespace, pluginId);
         QVERIFY(metadata.isValid());
+        // Settings enumerates the sidebar before opening a module by id.
+        int matches = 0;
+        for (const auto &entry : KPluginMetaData::findPlugins(pluginNamespace)) {
+            if (entry.pluginId() == pluginId) {
+                ++matches;
+                QCOMPARE(entry.fileName(), metadata.fileName());
+                QVERIFY(!entry.name().isEmpty());
+                QVERIFY(entry.rawData().value("X-Rainbow-Android-AppLink").toBool());
+            }
+        }
+        QCOMPARE(matches, 1);
         QCOMPARE(metadata.rawData().value("X-KDE-System-Settings-Parent-Category").toString(), QStringLiteral("applications"));
         const auto result = KQuickConfigModuleLoader::loadModule(metadata, this);
         QVERIFY2(result, qPrintable(result.errorString));

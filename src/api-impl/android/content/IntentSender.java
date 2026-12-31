@@ -51,7 +51,12 @@ public class IntentSender {
 			throw new SendIntentException(e);
 		}
 		if (onFinished != null) {
-			Runnable done = () -> onFinished.onSendFinished(this, intent, code, null, null);
+			Runnable done = new Runnable() {
+				@Override
+				public void run() {
+					onFinished.onSendFinished(IntentSender.this, intent, code, null, null);
+				}
+			};
 			if (handler != null)
 				handler.post(done);
 			else

@@ -214,7 +214,12 @@ public class PackageInstaller {
 			state.committed = true;
 		}
 		notifyCallbacks(state.id, Event.ACTIVE, true, 0f);
-		Thread worker = new Thread(() -> runInstall(state, receiver), "ATL PackageInstaller session " + state.id);
+		Thread worker = new Thread(new Runnable() {
+			@Override
+			public void run() {
+				runInstall(state, receiver);
+			}
+		}, "ATL PackageInstaller session " + state.id);
 		worker.setDaemon(true);
 		worker.start();
 	}
@@ -275,11 +280,14 @@ public class PackageInstaller {
 			fill.putExtra(EXTRA_PACKAGE_NAME, installed);
 		else if (state.params.appPackageName != null)
 			fill.putExtra(EXTRA_PACKAGE_NAME, state.params.appPackageName);
-		new Handler(Looper.getMainLooper()).post(() -> {
-			try {
-				receiver.sendIntent(ATLLoadedApp.getPrimaryApplication().getApplication(), 0, fill, null, null);
-			} catch (IntentSender.SendIntentException e) {
-				Slog.w(TAG, "status receiver of session " + state.id + " is gone: " + e);
+		new Handler(Looper.getMainLooper()).post(new Runnable() {
+			@Override
+			public void run() {
+				try {
+					receiver.sendIntent(ATLLoadedApp.getPrimaryApplication().getApplication(), 0, fill, null, null);
+				} catch (IntentSender.SendIntentException e) {
+					Slog.w(TAG, "status receiver of session " + state.id + " is gone: " + e);
+				}
 			}
 		});
 		notifyCallbacks(state.id, Event.ACTIVE, false, 0f);
@@ -324,20 +332,23 @@ public class PackageInstaller {
 
 	private void notifyCallbacks(int id, Event event, boolean flag, float progress) {
 		for (CallbackHolder holder : callbacks) {
-			holder.handler.post(() -> {
-				switch (event) {
-				case CREATED:
-					holder.callback.onCreated(id);
-					break;
-				case ACTIVE:
-					holder.callback.onActiveChanged(id, flag);
-					break;
-				case PROGRESS:
-					holder.callback.onProgressChanged(id, progress);
-					break;
-				case FINISHED:
-					holder.callback.onFinished(id, flag);
-					break;
+			holder.handler.post(new Runnable() {
+				@Override
+				public void run() {
+					switch (event) {
+					case CREATED:
+						holder.callback.onCreated(id);
+						break;
+					case ACTIVE:
+						holder.callback.onActiveChanged(id, flag);
+						break;
+					case PROGRESS:
+						holder.callback.onProgressChanged(id, progress);
+						break;
+					case FINISHED:
+						holder.callback.onFinished(id, flag);
+						break;
+					}
 				}
 			});
 		}

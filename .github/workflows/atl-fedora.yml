@@ -82,7 +82,17 @@ jobs:
             -DATL_KCM_TEST_ROOT=/usr/lib64/lavender-settings/plugins
           cmake --build "$RUNNER_TEMP/kcm-build" -j3
           cmake --install "$RUNNER_TEMP/kcm-build"
+          export ATL_UI_EVIDENCE="$RUNNER_TEMP/android-apps-ui"
+          mkdir -p "$ATL_UI_EVIDENCE"
           xvfb-run -a ctest --test-dir "$RUNNER_TEMP/kcm-build" --output-on-failure
+          test -s "$ATL_UI_EVIDENCE/settings-list-wide.png"
+          test -s "$ATL_UI_EVIDENCE/standalone-details.png"
+      - name: Preserve Android Apps fixture screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: android-apps-ui
+          path: ${{ runner.temp }}/android-apps-ui/*.png
 
   fedora45:
     if: inputs.android_apps_only != true

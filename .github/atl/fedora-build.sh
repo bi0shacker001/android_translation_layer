@@ -191,6 +191,12 @@ dnf -y --use-host-config --installroot "$install_root" --releasever=45 --setopt=
 (
   cd /
   unset LD_LIBRARY_PATH
+  # Stock KDE uses the desktop entry. Check its target inside the clean RPM root.
+  desktop="$install_root/usr/share/applications/com.oniimediaworks.rainbow.AndroidApps.desktop"
+  grep -Fxq 'Exec=rainbow-android-apps %f' "$desktop"
+  grep -Fxq 'MimeType=application/vnd.android.package-archive;' "$desktop"
+  QT_QPA_PLATFORM=offscreen chroot "$install_root" /usr/bin/rainbow-android-apps --help > "$work/installed-apps-help.txt"
+  grep -q -- '--profile' "$work/installed-apps-help.txt"
   chroot "$install_root" /usr/bin/android-translation-layer --help
   test -s "$install_root/usr/lib64/lavender-settings/plugins/plasma/kcms/systemsettings/kcm_rainbow_android_apps.so"
   test ! -e "$install_root/usr/lib64/qt6/plugins/plasma/kcms/systemsettings/kcm_rainbow_android_apps.so"
