@@ -26,6 +26,18 @@ impl Drop for Scratch {
 }
 
 pub fn check(info: &Map<String, Value>) -> Result<()> {
+    // One APK that is itself a split, or a base that cannot run without its splits, is an
+    // incomplete set (ATL's `--inspect` reports both; doc/PackageState.md, "App bundles").
+    if info.get("bundle").is_none() {
+        if let Some(split) = info.get("split").and_then(Value::as_str) {
+            return Err(Error::Invalid(format!(
+                "This is the split APK \"{split}\", not an app; install it with its base APK"
+            )));
+        }
+        if info.get("needsSplits").and_then(Value::as_bool).unwrap_or(false) {
+            return Err(Error::Invalid("This app needs its split APKs; install the whole APK set".into()));
+        }
+    }
     if let Some(bundle) = info.get("bundle") {
         if !bundle.get("obb").and_then(Value::as_array).is_some_and(Vec::is_empty)
             || !bundle.get("consistentVersions").and_then(Value::as_bool).unwrap_or(false)
@@ -114,4 +126,30 @@ pub fn publish(
         }
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check;
+    use serde_json::{json, Map, Value};
+
+    fn info(value: Value) -> Map<String, Value> {
+        value.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn a_lone_split_or_a_base_that_needs_splits_is_refused() {
+        assert!(check(&info(json!({"packageName": "a.b"}))).is_ok());
+        assert!(check(&info(json!({"packageName": "a.b", "split": "config.en"}))).is_err());
+        assert!(check(&info(json!({"packageName": "a.b", "needsSplits": true}))).is_err());
+        assert!(check(&info(json!({"packageName": "a.b", "needsSplits": false}))).is_ok());
+    }
+
+    #[test]
+    fn a_set_must_have_one_version_and_no_expansion_files() {
+        let set = |obb: Value, same: bool| info(json!({"bundle": {"obb": obb, "consistentVersions": same}}));
+        assert!(check(&set(json!([]), true)).is_ok());
+        assert!(check(&set(json!([]), false)).is_err());
+        assert!(check(&set(json!(["main.1.a.b.obb"]), true)).is_err());
+    }
 }

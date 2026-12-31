@@ -100,6 +100,24 @@ xapk_out=$(cd "$out" && pwd)/atl-probe-bundle.xapk
 rm -f "$xapk_out"
 (cd "$b/xapk" && zip -q -r "$xapk_out" manifest.json *.apk Android)
 unzip -l "$xapk_out"
+# Incomplete and mixed APK sets for PackageInstaller sessions (owner's 2026-12-31 item 25):
+# the bundle's base again, but requiring its splits, and the language split signed by a
+# second throwaway key.
+sed 's|<application android:label="ATL probe">|<application android:label="ATL probe" android:isSplitRequired="true">|' \
+  "$probe/AndroidManifest.xml" > "$b/required.xml"
+grep -q 'android:isSplitRequired="true"' "$b/required.xml"
+"$bt/aapt2" link -I "$platform" --manifest "$b/required.xml" -R "$work/res.zip" \
+  --rename-manifest-package "$bpkg" -o "$b/required-unsigned.apk"
+(cd "$work/dex" && zip -q -j "$b/required-unsigned.apk" classes.dex)
+"$bt/zipalign" -p -f 4 "$b/required-unsigned.apk" "$b/required-aligned.apk"
+"$bt/apksigner" sign --ks "$work/probe.jks" --ks-pass pass:atlprobe --key-pass pass:atlprobe \
+  --v1-signing-enabled true --v2-signing-enabled true --min-sdk-version 23 \
+  --out "$out/atl-probe-bundle-required.apk" "$b/required-aligned.apk"
+keytool -genkeypair -keystore "$work/other.jks" -storepass atlother -keypass atlother \
+  -alias other -keyalg RSA -keysize 2048 -validity 3650 -dname CN=atl-other >/dev/null 2>&1
+"$bt/apksigner" sign --ks "$work/other.jks" --ks-pass pass:atlother --key-pass pass:atlother \
+  --v1-signing-enabled true --v2-signing-enabled true --min-sdk-version 23 \
+  --out "$out/atl-probe-bundle-config.en-otherkey.apk" "$b/config.en-aligned.apk"
 
 # --- PackageInstaller single-APK session fixture ---
 # Original synthetic app; uses this run's throwaway test key and never installs real data.

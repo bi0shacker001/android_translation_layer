@@ -1,6 +1,7 @@
 # PackageInstaller fixture
 
-An original test app for ATL's bounded single-APK `PackageInstaller` (host-confirmed installs,
+An original test app for ATL's bounded `PackageInstaller` (one app per session: one APK, or a
+signed APK set written as several files) (host-confirmed installs,
 `doc/RuntimeService.md` `atl.install`). It declares `REQUEST_INSTALL_PACKAGES` and prints one
 marker per checked behavior through logcat/stdout. It commits bytes that are not an APK, so the
 runtime service refuses the file before it would show its question: the run needs no person and
@@ -45,6 +46,12 @@ ATL_PKGINSTALLER_COMPLETE
 ```
 
 `STATUS_NOT_TERMINAL_*`, `STATUS_NEVER_DELIVERED`, a success status, or `*_UNEXPECTEDLY` fails the run.
+
+With `ATL_FIXTURE_STORE_SETS="name|a.apk,b.apk;name|…"` it instead commits each listed set
+through its own session, in order, and prints `ATL_PKGINSTALLER_STORE_CASE_<name>_STATUS_<n>`
+and `…_CLEAN` (the session's staged files are gone) for each. The headless check
+(`.github/atl/tests/compat/atl_compat.py`, `store_sets`) runs it in a Work profile with a
+complete set, a declined set and six mixed or incomplete ones.
 
 ## Manual check of a confirmed install (not in CI)
 

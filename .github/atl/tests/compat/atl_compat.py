@@ -717,8 +717,19 @@ class Run:
         caller.write_text('work ' + store)
         helper = root / 'confirm'
         helper.write_text("""#!/usr/bin/python3
-import json, sys
+import json, os, sys
 review = json.load(sys.stdin)
+answers = __file__ + '.answers'
+if os.path.exists(answers):
+    # APK-set runs: answer in the order given, and keep every review for the harness.
+    with open(__file__ + '.reviews', 'a') as log:
+        log.write(json.dumps(review) + '\\n')
+    queue = open(answers).read().split()
+    open(answers, 'w').write(' '.join(queue[1:]))
+    if sys.argv[1:] != ['--confirm-install'] or review['profile']['id'] != 'work' or not queue:
+        sys.exit(5)
+    print(queue[0])
+    sys.exit(0 if queue[0] == 'allow' else 10)
 if (sys.argv[1:] != ['--confirm-install'] or review['profile']['id'] != 'work'
         or review['requester']['package'] != 'org.atl.fixtures.packageinstaller'
         or review['app']['package'] != 'org.oniirainbow.atlprobe'
@@ -775,9 +786,59 @@ print('allow')
                     state.write_text('work')
                 if state.read_text() != 'work' or personal.read_text() != 'personal':
                     raise RuntimeError('Profile data changed')
+            self.store_sets(root, env, installed_store, store, work, base, helper)
         finally:
             daemon.terminate()
             daemon.wait(timeout=10)
+
+    def store_sets(self, root, env, installed_store, store, work, base, helper):
+        """Owner's item 25: signed split APK sets through the store app's PackageInstaller sessions
+        in the Work profile. A complete set installs as one; a declined set and every mixed or
+        incomplete set change nothing, and each session's staged files are removed."""
+        bpkg = PROBE_PKG + '.bundle'
+        parts = root / 'set'
+        parts.mkdir()
+        with zipfile.ZipFile(f'{self.fixtures_dir}/atl-probe-bundle.xapk') as src:
+            for name in (bpkg + '.apk', 'config.en.apk', 'config.mips64.apk'):
+                (parts / name).write_bytes(src.read(name))
+        fx = Path(self.fixtures_dir)
+        b, en, mips = parts / (bpkg + '.apk'), parts / 'config.en.apk', parts / 'config.mips64.apk'
+        required, other_key, plain = fx / 'atl-probe-bundle-required.apk', fx / 'atl-probe-bundle-config.en-otherkey.apk', fx / 'atl-probe.apk'
+        cases = [('ok', [b, en], 0), ('declined', [required, en], 3), ('lone_split', [en], 4), ('only_splits', [en, mips], 4),
+                 ('two_bases', [b, required], 4), ('other_key', [b, other_key], 4), ('mixed_package', [b, plain], 4),
+                 ('required_alone', [required], 4)]
+        Path(str(helper) + '.answers').write_text('allow cancelled')
+        reviews = Path(str(helper) + '.reviews')
+        spec = ';'.join(name + '|' + ','.join(str(p) for p in paths) for name, paths, _ in cases)
+        seen = self.launch('store-sets', str(installed_store), store + '.InstallerFixture', 400,
+                           until='ATL_PKGINSTALLER_COMPLETE', extra_env=dict(env, ATL_PROFILE='work', ATL_FIXTURE_STORE_SETS=spec))
+        got = {name: (re.search(rf'ATL_PKGINSTALLER_STORE_CASE_{name}_STATUS_(-?\d+|NEVER_DELIVERED)', seen['log']),
+                      f'ATL_PKGINSTALLER_STORE_CASE_{name}_CLEAN' in seen['log']) for name, _, _ in cases}
+        status = {name: (m.group(1) if m else None, clean) for name, (m, clean) in got.items()}
+        asked = [json.loads(line) for line in reviews.read_text().splitlines()] if reviews.exists() else []
+
+        record_path = work / '_registry_' / (bpkg + '.json')
+        splits = work / '_installed_apks_' / (bpkg + '.splits')
+        record = json.loads(record_path.read_text()) if record_path.exists() else {}
+        split_files = sorted(p.read_bytes() for p in splits.iterdir()) if splits.is_dir() else []
+        personal = (base / '_registry_' / (bpkg + '.json')).exists()
+        ok = (status['ok'] == ('0', True) and asked and record.get('bundleSha256') == asked[0]['app']['sha256']
+              and record.get('apkSha256') == hashlib.sha256(b.read_bytes()).hexdigest() and split_files == [en.read_bytes()]
+              and record.get('source') == 'app:' + store and not personal)
+        self.row('t4.store_split_set', 'pass' if ok else 'fail',
+                 'Work session installed base + language split as one approved set' if ok else
+                 f"status={status['ok']} asked={len(asked)} record={ {k: record.get(k) for k in ('bundleSha256', 'apkSha256', 'source')} } splits={len(split_files)} personal={personal} {self.tail(seen['log'])}")
+        ok = (status['declined'] == ('3', True) and len(asked) == 2 and asked[1]['app']['package'] == bpkg
+              and json.loads(record_path.read_text()) == record if record_path.exists() else False)
+        self.row('t4.store_split_declined', 'pass' if ok else 'fail',
+                 'Declined set changed nothing' if ok else f"status={status['declined']} asked={len(asked)}")
+        refused = [name for name, _, want in cases[2:] if status[name] != (str(want), True)]
+        after = json.loads(record_path.read_text()) if record_path.exists() else {}
+        after_splits = sorted(p.read_bytes() for p in splits.iterdir()) if splits.is_dir() else []
+        ok = not refused and len(asked) == 2 and after == record and after_splits == split_files
+        self.row('t4.store_split_refused', 'pass' if ok else 'fail',
+                 'Lone split, splits only, two bases, other key, mixed package and required-alone refused before asking; installed set unchanged'
+                 if ok else f"wrong: { {n: status[n] for n in refused} } asked={len(asked)} unchanged={after == record and after_splits == split_files}")
 
     def t1_uninstall(self):
         installed = f'{self.data}/_installed_apks_/{PROBE_PKG}.apk'

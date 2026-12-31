@@ -391,7 +391,8 @@ public class PackageInstaller {
 			this.dir = dir;
 		}
 
-		// Caller names are logical keys only, never paths or raw archive entries.
+		// Caller names are logical keys only, never paths or raw archive entries. Which APK is
+		// the base is decided from the manifests (ApkBundle), never from the caller's names.
 		File payload() throws IOException {
 			if (files.size() == 1)
 				return files.values().iterator().next();
@@ -401,8 +402,7 @@ public class PackageInstaller {
 				byte[] buffer = new byte[65536];
 				int index = 0;
 				for (Map.Entry<String, File> entry : files.entrySet()) {
-					String key = entry.getKey();
-					String name = key.equals("base.apk") || key.equals("base-master.apk") ? "base.apk" : "part" + index + ".apk";
+					String name = "part" + index + ".apk";
 					index++;
 					zip.putNextEntry(new java.util.zip.ZipEntry(name));
 					try (InputStream input = new FileInputStream(entry.getValue())) {

@@ -311,6 +311,15 @@ final class ApkInspector {
 				json.endArray();
 				json.endObject();
 			}
+			if (bundle == null) {
+				// One APK on its own: a split, or a base that needs splits, is not installable alone
+				// (the runtime service refuses both; doc/PackageState.md, "App bundles").
+				ApkBundle.SplitFacts facts = ApkBundle.splitFacts(file);
+				if (facts.split != null)
+					json.name("split").value(facts.split);
+				if (facts.splitRequired || !facts.requiredTypes.isEmpty())
+					json.name("needsSplits").value(true);
+			}
 			if (bundle != null) {
 				json.name("bundle").beginObject();
 				json.name("kind").value(bundle.kind);

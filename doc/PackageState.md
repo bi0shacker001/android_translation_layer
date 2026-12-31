@@ -185,10 +185,26 @@ for a CPU, screen density or language, and feature splits).
 - Accepted as one file with the extension `.xapk`, `.apkm` or `.apks` (a zip holding the
   APKs; an XAPK can also hold OBB files), or as several APK files on the command line,
   base first.
-- The base is the APK named `base.apk` or `base-master.apk`, else the only APK with
-  `classes.dex`. Every split must have the base's package name and signers, or the
-  bundle is refused. Splits whose native code is only for other CPUs, and that carry no
-  code, are left out.
+- The base is the one APK whose manifest has no `split` attribute, as on Android; file
+  names are not trusted. A set with no such APK, with two of them (for example a second
+  full app), or with two APKs naming the same split is refused. Every split must have the
+  base's package name and signers, or the bundle is refused. Splits whose native code is
+  only for other CPUs, and that carry no code, are left out.
+- A set is refused as incomplete when its base declares `android:isSplitRequired="true"`
+  and no split is left for this device, or when a split type that the base or a split
+  requires (`android:requiredSplitTypes`) is not provided by a split that is left
+  (`android:splitTypes`).
+- A single APK that is itself a split, or a base that needs splits, is not installable on
+  its own: `--inspect` reports `"split": "<name>"` or `"needsSplits": true` for it, and the
+  runtime service refuses it (from a file, `rainbow-android-ctl`, or an app's
+  `PackageInstaller` session).
+- An app's `PackageInstaller` session takes several APKs, each written under its own name,
+  and commits them as one set (MODE_FULL_INSTALL): the service checks the whole set, asks
+  once, installs the approved bytes as one change (base, splits and record together, put
+  back as they were if any step fails) and records `bundleSha256` (the approved set) next to
+  `apkSha256` (its base). A refused or declined set leaves any installed copy unchanged and
+  the session's staged files are removed. Sets with OBB files or splits of other versions
+  are refused there.
 - APKM files that are encrypted are refused ("not an Android app (it may be
   encrypted)").
 - Installing stores the base as `_installed_apks_/<package>.apk` and the splits as

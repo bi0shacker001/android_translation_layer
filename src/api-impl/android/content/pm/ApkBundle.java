@@ -1,5 +1,7 @@
 package android.content.pm;
 
+import android.content.res.AssetManager;
+import android.content.res.XmlResourceParser;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -8,7 +10,9 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -73,9 +77,70 @@ public final class ApkBundle {
 		}
 	}
 
-	private static boolean isBaseName(String name) {
-		String lower = name.toLowerCase();
-		return lower.equals("base.apk") || lower.equals("base-master.apk");
+	private static final String ANDROID_NS = "http://schemas.android.com/apk/res/android";
+
+	/**
+	 * What an APK's manifest says about splits, as Android's installer reads it: the
+	 * {@code split} attribute of {@code <manifest>} (absent on the base APK),
+	 * {@code android:splitTypes} and {@code android:requiredSplitTypes} on {@code <manifest>},
+	 * and {@code android:isSplitRequired} on {@code <application>}.
+	 */
+	static final class SplitFacts {
+		String split;
+		boolean splitRequired;
+		final Set<String> types = new HashSet<>();
+		final Set<String> requiredTypes = new HashSet<>();
+	}
+
+	private static void addTypes(Set<String> into, String list) {
+		if (list == null)
+			return;
+		for (String type : list.split(",")) {
+			type = type.trim();
+			if (!type.isEmpty())
+				into.add(type);
+		}
+	}
+
+	static SplitFacts splitFacts(File apk) throws IOException {
+		SplitFacts facts = new SplitFacts();
+		AssetManager assets = new AssetManager();
+		XmlResourceParser parser = null;
+		try {
+			assets.addAssetPath(apk.getPath());
+			parser = assets.openXmlResourceParser(1, "AndroidManifest.xml");
+			int type;
+			while ((type = parser.next()) != XmlResourceParser.END_DOCUMENT) {
+				if (type != XmlResourceParser.START_TAG)
+					continue;
+				if (parser.getDepth() == 1 && "manifest".equals(parser.getName())) {
+					for (int i = 0; i < parser.getAttributeCount(); i++) {
+						String ns = parser.getAttributeNamespace(i);
+						String name = parser.getAttributeName(i);
+						if ((ns == null || ns.isEmpty()) && "split".equals(name))
+							facts.split = parser.getAttributeValue(i);
+						else if (ANDROID_NS.equals(ns) && "splitTypes".equals(name))
+							addTypes(facts.types, parser.getAttributeValue(i));
+						else if (ANDROID_NS.equals(ns) && "requiredSplitTypes".equals(name))
+							addTypes(facts.requiredTypes, parser.getAttributeValue(i));
+					}
+				} else if (parser.getDepth() == 2 && "application".equals(parser.getName())) {
+					for (int i = 0; i < parser.getAttributeCount(); i++)
+						if (ANDROID_NS.equals(parser.getAttributeNamespace(i)) && "isSplitRequired".equals(parser.getAttributeName(i)))
+							facts.splitRequired = parser.getAttributeBooleanValue(i, false);
+					break;
+				}
+			}
+		} catch (Exception e) {
+			throw new IOException("Cannot read the manifest of " + apk.getName() + " (it may be encrypted)");
+		} finally {
+			if (parser != null)
+				parser.close();
+			assets.close();
+		}
+		if (facts.split != null && facts.split.isEmpty())
+			facts.split = null;
+		return facts;
 	}
 
 	/**
@@ -127,18 +192,21 @@ public final class ApkBundle {
 			throw new IOException("No APK in " + bundle.getName());
 		Collections.sort(extracted);
 
-		// The base APK: by its usual name, else the only APK with code.
+		// The base APK is the one whose manifest names no split, as on Android; there must be
+		// exactly one, and every split needs its own name. (File names prove nothing: a store's
+		// "base.apk" can be a split, and a second full APK must not ride along as a "split".)
 		File base = null;
-		for (File apk : extracted)
-			if (isBaseName(apk.getName()))
-				base = apk;
-		if (base == null) {
-			for (File apk : extracted) {
-				if (!hasDex(apk))
-					continue;
+		Set<String> splitNames = new HashSet<>();
+		java.util.Map<File, SplitFacts> facts = new java.util.HashMap<>();
+		for (File apk : extracted) {
+			SplitFacts f = splitFacts(apk);
+			facts.put(apk, f);
+			if (f.split == null) {
 				if (base != null)
-					throw new IOException("Cannot tell which APK is the base in " + bundle.getName());
+					throw new IOException("Two base APKs in " + bundle.getName() + ": " + base.getName() + " and " + apk.getName());
 				base = apk;
+			} else if (!splitNames.add(f.split)) {
+				throw new IOException("Two APKs are split \"" + f.split + "\" in " + bundle.getName());
 			}
 		}
 		if (base == null)
@@ -175,6 +243,22 @@ public final class ApkBundle {
 			}
 			result.apks.add(apk);
 		}
+
+		// An incomplete set is refused, as Android refuses it: a base that requires splits gets
+		// at least one, and every split type any kept APK requires is provided by a kept split.
+		SplitFacts baseFacts = facts.get(base);
+		if (baseFacts.splitRequired && result.apks.size() == 1)
+			throw new IOException(base.getName() + " needs its split APKs, and " + bundle.getName() + " has none for this device");
+		Set<String> provided = new HashSet<>(), required = new HashSet<>();
+		for (File apk : result.apks) {
+			SplitFacts f = facts.get(apk);
+			required.addAll(f.requiredTypes);
+			if (f.split != null)
+				provided.addAll(f.types);
+		}
+		required.removeAll(provided);
+		if (!required.isEmpty())
+			throw new IOException(bundle.getName() + " is missing split APKs of type " + new java.util.TreeSet<>(required));
 		return result;
 	}
 

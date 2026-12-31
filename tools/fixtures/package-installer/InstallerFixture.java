@@ -84,9 +84,66 @@ public class InstallerFixture extends Activity {
 		marker("STORE_VERSION_" + candidate.versionCode);
 	}
 
+	/**
+	 * APK sets through one session each, as a store would stage a split app (owner's item 25):
+	 * every file is written under its own name and the set is committed once. Prints
+	 * STORE_CASE_<name>_STATUS_<status> and STORE_CASE_<name>_CLEAN (the staged files are gone).
+	 * Cases: "name|path,path,...;name|...", run in order.
+	 */
+	private void installSets(String cases) throws Exception {
+		if (!getPackageManager().canRequestPackageInstalls())
+			throw new IllegalStateException("No install route");
+		PackageInstaller installer = getPackageManager().getPackageInstaller();
+		int round = 0;
+		for (String spec : cases.split(";")) {
+			String[] parts = spec.split("\\|");
+			String name = parts[0];
+			int id = installer.createSession(new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL));
+			java.io.File staged = new java.io.File(new java.io.File(getCacheDir(), "atl-package-installer"), "session-" + id);
+			final CountDownLatch seen = new CountDownLatch(1);
+			final int[] result = {Integer.MIN_VALUE, -1};
+			String action = ACTION + ".SET" + (round++);
+			try (PackageInstaller.Session session = installer.openSession(id)) {
+				for (String path : parts[1].split(",")) {
+					java.io.File apk = new java.io.File(path);
+					try (InputStream in = new java.io.FileInputStream(apk);
+					     OutputStream out = session.openWrite(apk.getName(), 0, apk.length())) {
+						byte[] buffer = new byte[32768];
+						int n;
+						while ((n = in.read(buffer)) != -1)
+							out.write(buffer, 0, n);
+						session.fsync(out);
+					}
+				}
+				registerReceiver(new BroadcastReceiver() {
+					@Override public void onReceive(Context context, Intent intent) {
+						result[0] = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, Integer.MIN_VALUE);
+						result[1] = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
+						Log.i(TAG, "set " + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
+						seen.countDown();
+					}
+				}, new IntentFilter(action));
+				PendingIntent receiver = PendingIntent.getBroadcast(this, 100 + id, new Intent(action).setPackage(getPackageName()), 1 << 25);
+				session.commit(receiver.getIntentSender());
+			}
+			if (!seen.await(90, TimeUnit.SECONDS) || result[1] != id) {
+				marker("STORE_CASE_" + name + "_STATUS_NEVER_DELIVERED");
+				continue;
+			}
+			marker("STORE_CASE_" + name + "_STATUS_" + result[0]);
+			marker("STORE_CASE_" + name + (staged.exists() ? "_LEFTOVER" : "_CLEAN"));
+		}
+	}
+
 	private void run() {
 		try {
 			String target = "org.oniirainbow.atlprobe";
+			String sets = System.getenv("ATL_FIXTURE_STORE_SETS");
+			if (sets != null) {
+				installSets(sets);
+				marker("COMPLETE");
+				return;
+			}
 			String apk = System.getenv("ATL_FIXTURE_STORE_APK");
 			if (apk != null) {
 				installFromStore(target, new java.io.File(apk));
