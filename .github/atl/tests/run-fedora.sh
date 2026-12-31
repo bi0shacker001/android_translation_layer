@@ -19,6 +19,11 @@ rpm -q onii-atl
 install -m 0755 "$(command -v sway)" /usr/local/bin/sway
 mkdir -p "$out"
 rpm -q onii-atl > "$out/package.txt"
+# Build a test-only service on a separate bus. Never place it in the RPM.
+dnf -y install --setopt=install_weak_deps=False cargo rust gcc
+export ATL_TEST_SERVICE_DIR="$(mktemp -d)"
+cargo build --locked --features testing --manifest-path "$here/../../../onii/service/Cargo.toml" \
+  --bin rainbow-android-service --target-dir "$ATL_TEST_SERVICE_DIR"
 cd /tmp
 # Bus-activated Android1 must see the same synthetic package root as the headless app manager.
 # This command runs only in the disposable CI container above.

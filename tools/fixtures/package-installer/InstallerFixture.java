@@ -43,9 +43,56 @@ public class InstallerFixture extends Activity {
 		Log.i(TAG, "ATL_PKGINSTALLER_" + name);
 	}
 
+	// Exercise the same public single-APK session path as an Android store.
+	private void installFromStore(String target, java.io.File apk) throws Exception {
+		if (!getPackageManager().canRequestPackageInstalls())
+			throw new IllegalStateException("No install route");
+		android.content.pm.PackageInfo candidate = getPackageManager().getPackageArchiveInfo(apk.getPath(), 0);
+		if (candidate == null || !target.equals(candidate.packageName))
+			throw new IllegalArgumentException("Unexpected APK");
+		if (candidate.versionCode == 8 && getPackageManager().getPackageInfo(target, 0).versionCode != 7)
+			throw new IllegalStateException("Missing previous version");
+		PackageInstaller installer = getPackageManager().getPackageInstaller();
+		PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+		params.setAppPackageName(target);
+		int id = installer.createSession(params);
+		try (PackageInstaller.Session session = installer.openSession(id)) {
+			try (InputStream in = new java.io.FileInputStream(apk);
+			     OutputStream out = session.openWrite("base.apk", 0, apk.length())) {
+				byte[] buffer = new byte[32768];
+				int n;
+				while ((n = in.read(buffer)) != -1)
+					out.write(buffer, 0, n);
+				session.fsync(out);
+			}
+			registerReceiver(new BroadcastReceiver() {
+				@Override public void onReceive(Context context, Intent intent) {
+					status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, Integer.MIN_VALUE);
+					message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+					statusSession = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
+					statusSeen.countDown();
+				}
+			}, new IntentFilter(ACTION));
+			PendingIntent receiver = PendingIntent.getBroadcast(this, id, new Intent(ACTION).setPackage(getPackageName()), 1 << 25);
+			session.commit(receiver.getIntentSender());
+			if (!statusSeen.await(75, TimeUnit.SECONDS) || statusSession != id || status != PackageInstaller.STATUS_SUCCESS)
+				throw new IllegalStateException("Install failed: " + status + " " + message);
+		}
+		if (getPackageManager().getPackageInfo(target, 0).versionCode != candidate.versionCode ||
+		    !getPackageName().equals(getPackageManager().getInstallerPackageName(target)))
+			throw new IllegalStateException("Installed metadata does not match the session");
+		marker("STORE_VERSION_" + candidate.versionCode);
+	}
+
 	private void run() {
 		try {
 			String target = "org.oniirainbow.atlprobe";
+			String apk = System.getenv("ATL_FIXTURE_STORE_APK");
+			if (apk != null) {
+				installFromStore(target, new java.io.File(apk));
+				marker("COMPLETE");
+				return;
+			}
 			android.content.pm.PackageInfo direct = getPackageManager().getPackageInfo(target, 0);
 			android.content.pm.ApplicationInfo app = getPackageManager().getApplicationInfo(target, 0);
 			for (android.content.pm.PackageInfo entry : getPackageManager().getInstalledPackages(0)) {

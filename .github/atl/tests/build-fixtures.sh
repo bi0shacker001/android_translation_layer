@@ -37,6 +37,17 @@ keytool -genkeypair -keystore "$work/probe.jks" -storepass atlprobe -keypass atl
   --v1-signing-enabled true --v2-signing-enabled true --min-sdk-version 23 \
   --out "$out/atl-probe.apk" "$work/aligned.apk"
 "$bt/apksigner" verify --verbose "$out/atl-probe.apk" | head -5
+# A real update of the same package for the store session test.
+mkdir "$work/update"
+sed -e 's/versionCode="7"/versionCode="8"/' -e 's/versionName="1.0"/versionName="1.1"/' \
+  "$probe/AndroidManifest.xml" > "$work/update/AndroidManifest.xml"
+"$bt/aapt2" link -I "$platform" --manifest "$work/update/AndroidManifest.xml" -R "$work/res.zip" -o "$work/update/base.apk"
+(cd "$work/dex" && zip -q -j "$work/update/base.apk" classes.dex)
+"$bt/zipalign" -p -f 4 "$work/update/base.apk" "$work/update/aligned.apk"
+"$bt/apksigner" sign --ks "$work/probe.jks" --ks-pass pass:atlprobe --key-pass pass:atlprobe \
+  --out "$out/atl-probe-update.apk" "$work/update/aligned.apk"
+"$bt/apksigner" verify "$out/atl-probe-update.apk"
+
 # Same code and key under another package name, signed with v2 only (no JAR
 # signature), so the probe can check that ATL reads v2 signers.
 "$bt/aapt2" link -I "$platform" --manifest "$probe/AndroidManifest.xml" -R "$work/res.zip" \

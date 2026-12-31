@@ -111,6 +111,7 @@
   "t2.grants_honoured": "pass",
   "t2.permission_prompt": "pass",
   "t2.probe_finished": "pass",
+  "t4.store_update": "pass",
   "t4.package_installer": "pass",
   "t4.manager_app": "pass",
   "t4.manager_install": "pass",

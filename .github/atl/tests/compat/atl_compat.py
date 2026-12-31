@@ -14,6 +14,9 @@ exits 1 only when a result is worse than tests/compat/expected-<target>.json.
 import argparse
 import tempfile
 import glob
+import hashlib
+from pathlib import Path
+import tempfile
 import json
 import os
 import platform
@@ -543,6 +546,92 @@ class Run:
                  'real APK session and refusal status callback passed' if ok else
                  f'missing markers {missing}: {self.tail(seen["log"])}', seen['screen'])
 
+    def t4_store(self):
+        """Signed APKs and the installed runtime, with test scope and user answer only."""
+        if self.target != 'fedora45-x86_64':
+            return
+        config = Path(__file__).resolve().parents[4] / 'onii/android-apps/tests/private-session.conf'
+        with tempfile.TemporaryDirectory() as directory, open(f'{self.out}/logs/store-service.log', 'w') as log:
+            bus = subprocess.Popen(['dbus-daemon', '--nofork', '--print-address=1', '--config-file=' + str(config)],
+                                   stdout=subprocess.PIPE, stderr=log, text=True)
+            try:
+                self.store_sessions(Path(directory), bus.stdout.readline().strip(), log)
+            finally:
+                bus.terminate()
+                bus.wait(timeout=10)
+        self.row('t4.store_update', 'pass', 'Work session installed v7 and updated to v8. Profile files retained.')
+
+    def store_sessions(self, root, address, log):
+        if not address:
+            raise RuntimeError('Private bus unavailable')
+        store = 'org.atl.fixtures.packageinstaller'
+        service = Path(os.environ['ATL_TEST_SERVICE_DIR']) / 'debug/rainbow-android-service'
+        caller = root / 'caller'
+        caller.write_text('work ' + store)
+        helper = root / 'confirm'
+        helper.write_text("""#!/usr/bin/python3
+import json, sys
+review = json.load(sys.stdin)
+if (sys.argv[1:] != ['--confirm-install'] or review['profile']['id'] != 'work'
+        or review['requester']['package'] != 'org.atl.fixtures.packageinstaller'
+        or review['app']['package'] != 'org.oniirainbow.atlprobe'
+        or review['app']['sha256'] != open(__file__ + '.digest').read()):
+    sys.exit(5)
+print('allow')
+""")
+        helper.chmod(0o700)
+        base = root / 'data'
+        home = root / 'home'
+        home.mkdir()
+        env = dict(DBUS_SESSION_BUS_ADDRESS=address, ANDROID_APP_DATA_DIR=str(base) + '/',
+                   HOME=str(home), XDG_DATA_HOME=str(home / '.local/share'))
+        service_env = dict(self.env, **env, RAINBOW_ANDROID_TEST_CALLER_FILE=str(caller),
+                           RAINBOW_ANDROID_CONFIRM_HELPER=str(helper), RAINBOW_ANDROID_TEST_ANY_CALLER='1',
+                           RAINBOW_ANDROID_NO_SCOPE='1')
+        daemon = subprocess.Popen([service], env=service_env, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            def ctl(*args):
+                return subprocess.run(['rainbow-android-ctl', *args], env=dict(self.env, **env),
+                                      stdout=subprocess.PIPE, stderr=log, text=True, timeout=90, check=True).stdout
+            for attempt in range(50):
+                try:
+                    ctl('profiles')
+                    break
+                except subprocess.CalledProcessError:
+                    if daemon.poll() is not None or attempt == 49:
+                        raise
+                    time.sleep(0.1)
+            ctl('profile-create', 'Work', 'work')
+            ctl('install', 'work', f'{self.fixtures_dir}/package-installer.apk')
+            work = base / 'profiles/work'
+            installed_store = work / '_installed_apks_' / (store + '.apk')
+            personal = base / (PROBE_PKG + '_/files/state')
+            personal.parent.mkdir(parents=True)
+            personal.write_text('personal')
+            state = work / (PROBE_PKG + '_/files/state')
+            for version, filename in [(7, 'atl-probe.apk'), (8, 'atl-probe-update.apk')]:
+                apk = Path(self.fixtures_dir) / filename
+                digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+                (root / 'confirm.digest').write_text(digest)
+                seen = self.launch(f'store-v{version}', str(installed_store), store + '.InstallerFixture',
+                                   100, until='ATL_PKGINSTALLER_COMPLETE',
+                                   extra_env=dict(env, ATL_PROFILE='work', ATL_FIXTURE_STORE_APK=str(apk)))
+                if f'ATL_PKGINSTALLER_STORE_VERSION_{version}' not in seen['log']:
+                    raise RuntimeError(f'PackageInstaller v{version} failed: ' + self.tail(seen['log']))
+                record = json.loads((work / '_registry_' / (PROBE_PKG + '.json')).read_text())
+                if record['apkSha256'] != digest or record['source'] != 'app:' + store:
+                    raise RuntimeError('Registry does not match the approved APK')
+                if any(row['packageName'] == PROBE_PKG for row in json.loads(ctl('packages', 'personal'))):
+                    raise RuntimeError('Work install leaked to Personal')
+                if version == 7:
+                    state.parent.mkdir(parents=True, exist_ok=True)
+                    state.write_text('work')
+                if state.read_text() != 'work' or personal.read_text() != 'personal':
+                    raise RuntimeError('Profile data changed')
+        finally:
+            daemon.terminate()
+            daemon.wait(timeout=10)
+
     def t1_uninstall(self):
         installed = f'{self.data}/_installed_apks_/{PROBE_PKG}.apk'
         data = f'{self.data}/{PROBE_PKG}_'
@@ -651,7 +740,7 @@ def main():
     run.start_sway()
     try:
         for step in (lambda: run.t1_install(fixtures), lambda: run.t1_inspect(fixtures), run.t2_probe, run.t2_permission_prompt,
-                     run.t1_bundle, run.t1_profiles, run.t1_menu_entry, run.t4_manager, run.t4_package_installer, run.t1_uninstall, lambda: run.t3_apps(fixtures)):
+                     run.t1_bundle, run.t1_profiles, run.t1_menu_entry, run.t4_manager, run.t4_package_installer, run.t4_store, run.t1_uninstall, lambda: run.t3_apps(fixtures)):
             try:
                 step()
             except Exception as e:
