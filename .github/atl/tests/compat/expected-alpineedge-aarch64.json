@@ -39,6 +39,7 @@
   "probe.installed_packages": "pass",
   "probe.job_cancel": "pass",
   "probe.job_runs": "pass",
+  "probe.job_queue": "pass",
   "probe.lifecycle_create": "pass",
   "probe.lifecycle_resume": "pass",
   "probe.loopback_socket": "pass",

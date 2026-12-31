@@ -14,18 +14,33 @@ public abstract class JobService extends Service {
 
 	public void jobFinished(JobParameters params, boolean needsReschedule) {
 		Slog.i(TAG, "jobFinished(" + params + ", " + needsReschedule + ") called");
-		params.jobInfo.running = false;
-		if (needsReschedule || params.jobInfo.periodicMillis != 0) {
-			new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-				@Override
-				public void run() {
-					params.jobInfo.running = true;
-					boolean result = onStartJob(params);
-					Slog.i(TAG, "onStartJob() returned " + result);
-				}
-			}, needsReschedule ? params.jobInfo.initialBackoffMillis : params.jobInfo.periodicMillis);
-		} else {
-			JobScheduler.pendingJobs.remove(params.jobInfo.getId());
+		JobInfo job = params.jobInfo;
+		synchronized (JobScheduler.pendingJobs) {
+			if (JobScheduler.pendingJobs.get(job.getId()) != job || !job.running)
+				return;
+			job.running = false;
+			if (!needsReschedule && job.periodicMillis == 0) {
+				JobScheduler.pendingJobs.remove(job.getId());
+				return;
+			}
+			if (job.waiting != null) {
+				java.util.ArrayDeque<JobWorkItem> retry = new java.util.ArrayDeque<>(job.inFlight);
+				retry.addAll(job.waiting);
+				job.waiting = retry;
+				job.inFlight.clear();
+			}
 		}
+		new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+			@Override
+			public void run() {
+				synchronized (JobScheduler.pendingJobs) {
+					if (JobScheduler.pendingJobs.get(job.getId()) != job)
+						return;
+					job.running = true;
+				}
+				if (!onStartJob(params))
+					jobFinished(params, false);
+			}
+		}, needsReschedule ? job.initialBackoffMillis : job.periodicMillis);
 	}
 }

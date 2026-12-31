@@ -10,7 +10,9 @@ import java.util.*;
 public class JobScheduler {
 	private static final String TAG = "JobScheduler";
 
-	static Map<Integer, JobInfo> pendingJobs = new HashMap<>();
+	public static final int RESULT_SUCCESS = 1;
+	public static final int RESULT_FAILURE = 0;
+	static final Map<Integer, JobInfo> pendingJobs = Collections.synchronizedMap(new HashMap<Integer, JobInfo>());
 	private static IdentityHashMap<Class<? extends JobService>, JobService> runningServices = new IdentityHashMap<>();
 
 	private final Context context;
@@ -30,10 +32,31 @@ public class JobScheduler {
 	};
 
 	public int enqueue(JobInfo job, JobWorkItem work) {
-		return 1; //RESULT_SUCCESS
+		if (job.persisted || job.periodicMillis != 0)
+			throw new IllegalArgumentException("Enqueued work requires a non-persisted one-shot job");
+		JobWorkItem item = new JobWorkItem(work.getIntent() == null ? null : new android.content.Intent(work.getIntent()));
+		synchronized (pendingJobs) {
+			JobInfo current = pendingJobs.get(job.getId());
+			if (current != null && current.waiting != null && current.getService().equals(job.getService())) {
+				current.waiting.addLast(item);
+				return RESULT_SUCCESS;
+			}
+			JobInfo next = job.snapshot();
+			next.waiting = new ArrayDeque<>();
+			next.waiting.addLast(item);
+			return post(next);
+		}
 	}
 
-	public int schedule(final JobInfo job) {
+	public JobInfo getPendingJob(int id) {
+		return pendingJobs.get(id);
+	}
+
+	public int schedule(JobInfo job) {
+		return post(job.snapshot());
+	}
+
+	private int post(final JobInfo job) {
 		Slog.i(TAG, "JobScheduler.schedule() called with job: " + job);
 		// As on Android, scheduling an id again replaces the earlier job.
 		JobInfo old = pendingJobs.put(job.getId(), job);
@@ -49,11 +72,10 @@ public class JobScheduler {
 					job.running = true;
 					boolean result = service.onStartJob(new JobParameters(job));
 					Slog.i(TAG, "onStartJob() returned " + result);
-					if (!result && job.periodicMillis == 0 && pendingJobs.get(job.getId()) == job) {
-						job.running = false;
-						pendingJobs.remove(job.getId());
-					}
+					if (!result && job.running)
+						service.jobFinished(new JobParameters(job), false);
 				} catch (ReflectiveOperationException e) {
+					pendingJobs.remove(job.getId(), job);
 					e.printStackTrace();
 				}
 			}

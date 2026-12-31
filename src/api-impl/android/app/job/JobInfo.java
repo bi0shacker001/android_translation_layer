@@ -12,7 +12,27 @@ public class JobInfo {
 	private PersistableBundle extras;
 	long periodicMillis;
 	private int id;
-	boolean running;
+	volatile boolean running;
+	boolean persisted;
+	java.util.ArrayDeque<JobWorkItem> waiting;
+	final java.util.LinkedHashSet<JobWorkItem> inFlight = new java.util.LinkedHashSet<>();
+
+	JobInfo snapshot() {
+		JobInfo copy = new JobInfo();
+		copy.service = service;
+		copy.id = id;
+		copy.extras = extras;
+		copy.minLatencyMillis = minLatencyMillis;
+		copy.periodicMillis = periodicMillis;
+		copy.persisted = persisted;
+		copy.initialBackoffMillis = initialBackoffMillis;
+		copy.backoffPolicy = backoffPolicy;
+		return copy;
+	}
+
+	public boolean isPersisted() {
+		return persisted;
+	}
 	long minLatencyMillis;
 
 	public JobInfo() {}
@@ -80,6 +100,7 @@ public class JobInfo {
 		}
 
 		public Builder setPersisted(boolean persisted) {
+			jobInfo.persisted = persisted;
 			return this;
 		}
 

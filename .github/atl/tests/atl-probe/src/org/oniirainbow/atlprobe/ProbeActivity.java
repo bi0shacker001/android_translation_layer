@@ -355,6 +355,23 @@ public class ProbeActivity extends Activity {
 			}
 		});
 
+		check("job_queue", new Check() {
+			public String run() throws Throwable {
+				JobScheduler js = (JobScheduler) getSystemService(JOB_SCHEDULER_SERVICE);
+				JobInfo info = new JobInfo.Builder(13, new ComponentName(ProbeActivity.this, ProbeJobService.class))
+				    .setMinimumLatency(500).build();
+				jobRan = new CountDownLatch(1);
+				ProbeJobService.queueResult = "FAIL:no queue result";
+				for (String action : new String[] {"first", "second"}) {
+					if (js.enqueue(info, new android.app.job.JobWorkItem(new Intent(action))) != JobScheduler.RESULT_SUCCESS)
+						return "FAIL:enqueue failed";
+				}
+				if (!jobRan.await(5, TimeUnit.SECONDS))
+					return "FAIL:queue timed out";
+				return ProbeJobService.queueResult;
+			}
+		});
+
 		check("job_cancel", new Check() {
 			public String run() throws Throwable {
 				return job(true);
