@@ -73,7 +73,7 @@ cp "$b/base-res.apk" "$b/base-unsigned.apk"
 (cd "$work/dex" && zip -q -j "$b/base-unsigned.apk" classes.dex)
 split_manifest() {
   cat > "$b/$1.xml" <<XML
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$bpkg" split="$1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$bpkg" android:versionCode="7" split="$1">
   <application android:hasCode="false" />
 </manifest>
 XML
