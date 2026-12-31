@@ -1,0 +1,53 @@
+name: ATL source-only release
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Existing qualified source channel (not promotion)
+        type: choice
+        options: [unstable, testing, stable]
+        required: true
+      source_sha:
+        description: Exact full SHA currently on the channel
+        type: string
+        required: true
+      fedora_run:
+        description: Successful exact-SHA Fedora/Alpine 3.23 qualification run
+        type: string
+        required: true
+      edge_run:
+        description: Successful exact-SHA Alpine edge qualification run
+        type: string
+        required: true
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: atl-source-release-${{ inputs.channel }}
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: develop
+          persist-credentials: false
+      - name: Checkout exact source without executing its code
+        env:
+          SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          cp .github/atl/publish-source.sh "$RUNNER_TEMP/publish-source.sh"
+          git fetch origin "$SHA"
+          git checkout --detach "$SHA"
+      - name: Publish verified immutable source only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          FEDORA_RUN: ${{ inputs.fedora_run }}
+          EDGE_RUN: ${{ inputs.edge_run }}
+        run: bash "$RUNNER_TEMP/publish-source.sh"
