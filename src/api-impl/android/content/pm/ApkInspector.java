@@ -175,6 +175,13 @@ final class ApkInspector {
 	}
 
 	// Called by the CLI without loading an application or running APK code.
+	static byte[] manifestId(String path) throws Exception {
+		PackageInfo info = PackageManager.readArchive(path, 0);
+		if (info == null || info.packageName == null)
+			throw new IOException("No package in " + path);
+		return info.packageName.getBytes("UTF-8");
+	}
+
 	static byte[] inspect(String path) throws Exception {
 		File file = new File(path);
 		if (!file.isFile())

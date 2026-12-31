@@ -533,7 +533,7 @@ static gboolean write_output(JNIEnv *env, int output, jbyteArray bytes)
 }
 
 // Describe an APK file as one JSON document (doc/PackageState.md), without running its code.
-static int inspect_command(const char *file)
+static int inspect_command(const char *file, const char *method)
 {
 	g_autofree char *base = NULL;
 	int output;
@@ -542,7 +542,7 @@ static int inspect_command(const char *file)
 	if (!env)
 		return 1;
 	jclass cls = (*env)->FindClass(env, "android/content/pm/ApkInspector");
-	jmethodID inspect = cls ? (*env)->GetStaticMethodID(env, cls, "inspect", "(Ljava/lang/String;)[B") : NULL;
+	jmethodID inspect = cls ? (*env)->GetStaticMethodID(env, cls, method, "(Ljava/lang/String;)[B") : NULL;
 	jbyteArray bytes = inspect ? (*env)->CallStaticObjectMethod(env, cls, inspect, _JSTRING(path)) : NULL;
 	if ((*env)->ExceptionCheck(env) || !bytes) {
 		(*env)->ExceptionDescribe(env);
@@ -693,8 +693,6 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 		exit(1);
 	}
 
-	// Installed APKs are named <package>.apk. Keep standalone APKs keyed
-	// by filename until the manifest supplies the package during install.
 	g_autoptr(GFile) installed_dir = g_file_new_build_filename(app_data_dir_base, "_installed_apks_", NULL);
 	g_autofree char *legacy_dir = g_strdup_printf("%s/%s_", app_data_dir_base, apk_name);
 
@@ -720,18 +718,44 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 	g_ptr_array_add(apk_list, NULL);
 	char *apk_classpath = g_strjoinv(":", (char **)apk_list->pdata);
 	g_autoptr(GFile) base_file = g_file_new_for_path(apk_list->pdata[0]);
-	if (!d->install && !d->install_internal && g_file_has_parent(files[0], installed_dir) &&
-	    g_str_has_suffix(apk_name, ".apk") && strlen(apk_name) > 4) {
+	// Read the manifest in the framework-only VM before setting up the app's
+	// native library paths. A download name is never an installation identity.
+	g_autofree char *install_id = NULL;
+	gboolean installed = g_file_has_parent(files[0], installed_dir) &&
+	                     g_str_has_suffix(apk_name, ".apk") && strlen(apk_name) > 4;
+	if (d->install || d->install_internal || !installed) {
+		g_autofree char *self = g_file_read_link("/proc/self/exe", NULL);
+		char *args[] = {self, "--manifest-id", apk_list->pdata[0], NULL};
+		int status;
+		if (!self || !g_spawn_sync(NULL, args, NULL, 0, NULL, NULL, &install_id, NULL, &status, NULL) ||
+		    !g_spawn_check_wait_status(status, NULL) || !install_id ||
+		    !g_regex_match_simple("\\A[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*\\n\\z", install_id, 0, 0)) {
+			fprintf(stderr, "Cannot determine the APK's manifest package name\n");
+			exit(1);
+		}
+		g_strchomp(install_id);
+		if (d->install || d->install_internal) {
+			app_data_dir = g_strdup_printf("%s/%s_/", app_data_dir_base, install_id);
+		} else {
+			// A loose APK must not gain access to an installed package's data.
+			g_autofree char *standalone = g_build_filename(app_data_dir_base, "_standalone_", NULL);
+			if (g_mkdir_with_parents(standalone, 0700) != 0) {
+				fprintf(stderr, "Cannot create standalone app directory %s: %m\n", standalone);
+				exit(1);
+			}
+			g_autofree char *dir = g_strdup_printf("%s/%s_", standalone, install_id);
+			if (g_str_has_suffix(apk_name, ".apk"))
+				migrate_app_data(legacy_dir, dir);
+			app_data_dir = g_strconcat(dir, "/", NULL);
+		}
+	} else {
 		g_autofree char *id = g_strndup(apk_name, strlen(apk_name) - 4);
 		g_autofree char *dir = g_strdup_printf("%s/%s_", app_data_dir_base, id);
 		migrate_app_data(legacy_dir, dir);
 		app_data_dir = g_strconcat(dir, "/", NULL);
-	} else {
-		// Unity can't handle directory names ending in .apk.
-		app_data_dir = g_strconcat(legacy_dir, "/", NULL);
 	}
 
-	ret = mkdir(app_data_dir, DEFFILEMODE | S_IXUSR | S_IXGRP | S_IXOTH);
+	ret = mkdir(app_data_dir, 0700);
 	if (ret && errno != EEXIST) {
 		fprintf(stderr, "can't create app data dir %s (%s)\n", app_data_dir, strerror(errno));
 		exit(1);
@@ -880,7 +904,7 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 			exit(1);
 		}
 
-		if (!package_name || !*package_name || strchr(package_name, '/')) {
+		if (!package_name || g_strcmp0(package_name, install_id) != 0) {
 			fprintf(stderr, "error: invalid APK package name\n");
 			exit(1);
 		}
@@ -969,11 +993,6 @@ static void open_files(GtkApplication *app, GFile **files, gint nfiles, const gc
 		}
 		bundle_free(bundle);
 		bundle = NULL;
-
-		g_autofree char *dir = g_strdup_printf("%s/%s_", app_data_dir_base, package_name);
-		migrate_app_data(legacy_dir, dir);
-		g_free(app_data_dir);
-		app_data_dir = g_strconcat(dir, "/", NULL);
 
 		if (d->install_internal)
 			exit(0);
@@ -1199,7 +1218,9 @@ int main(int argc, char **argv)
 		return profile_status;
 
 	if (argc == 3 && !strcmp(argv[1], "--inspect"))
-		return inspect_command(argv[2]);
+		return inspect_command(argv[2], "inspect");
+	if (argc == 3 && !strcmp(argv[1], "--manifest-id"))
+		return inspect_command(argv[2], "manifestId");
 	if (argc == 4 && !strcmp(argv[1], "--unpack-bundle"))
 		return unpack_bundle_command(argv[2], argv[3]);
 	if (argc > 1 && (!strcmp(argv[1], "--list") || !strcmp(argv[1], "--uninstall") ||

@@ -37,8 +37,10 @@ Outside the data base:
 `--install` without `--no-portal` asks the XDG desktop portal to add the menu entry,
 which shows its own confirmation; the portal keeps that entry in its own directory.
 
-An APK launched from anywhere else is not installed; its data directory is keyed by
-its file name, as upstream does.
+The installer reads the base manifest before creating the package directory. An APK
+launched directly outside the installed directory uses `_standalone_/<package>_/`.
+Renaming the file does not change the package ID. Legacy loose APK data moves only
+when the destination does not already exist.
 
 ## `_registry_/<package>.grants.json`, version 1
 

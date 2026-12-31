@@ -176,6 +176,7 @@ class Run:
                                         capture_output=True, text=True, timeout=120)
                 ok = result.returncode == 0 and os.path.isfile(f'{base}/_installed_apks_/{PROBE_PKG}.apk')
                 ok = ok and not os.path.exists(f'{xdg}/android_translation_layer')
+                ok = ok and os.path.isdir(f'{base}/{PROBE_PKG}_') and not os.path.exists(f'{base}/atl-probe.apk_')
                 self.row(f't1.first_install_{mode}', 'pass' if ok else 'fail',
                          'created missing parents' if ok else self.tail(result.stdout + result.stderr))
         installed = f'{self.data}/_installed_apks_'
