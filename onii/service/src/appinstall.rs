@@ -108,9 +108,7 @@ fn run_checked(
     let incoming = store::receive(layout, &mut apk, &|| false)?;
     drop(apk);
     let info = atl::inspect(&layout.profile_base(who.profile), &incoming.path)?;
-    if info.contains_key("bundle") {
-        return Err(Error::Invalid("Split APKs and bundles cannot be installed this way".into()));
-    }
+    crate::splits::check(&info)?;
     let package = info
         .get("packageName")
         .and_then(Value::as_str)
@@ -184,7 +182,7 @@ fn run_checked(
     )?;
     // The answer is `allow` only when the registry now shows exactly this APK for this package.
     let record = packages::record(layout, who.profile, &done.package);
-    let shown = record.as_ref().and_then(|r| r.get("apkSha256")).and_then(Value::as_str);
+    let shown = record.as_ref().and_then(crate::splits::source_hash);
     if done.package != package
         || shown != Some(approved.as_str())
         || !packages::is_installed(layout, who.profile, &package)

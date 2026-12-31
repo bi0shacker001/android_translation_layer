@@ -87,7 +87,7 @@ pub fn referenced_hashes(layout: &Layout, profiles: &Profiles) -> HashSet<String
         .ids()
         .iter()
         .flat_map(|p| records(layout, p))
-        .filter_map(|r| r.get("apkSha256").and_then(Value::as_str).map(str::to_string))
+        .filter_map(|r| crate::splits::source_hash(&r).map(str::to_string))
         .collect()
 }
 
@@ -135,6 +135,10 @@ fn new_record(
     if old.is_none() {
         rec.insert("signers".into(), info.get("signers").cloned().unwrap_or_else(|| Value::Array(vec![])));
     }
+    rec.remove("bundleSha256");
+    if info.contains_key("bundle") || info.contains_key("bundleSha256") {
+        rec.insert("bundleSha256".into(), sha256.into());
+    }
     rec.insert("apkSha256".into(), sha256.into());
     rec.insert("source".into(), source.into());
     if old.is_none() {
@@ -158,8 +162,7 @@ fn place(
 ) -> Result<Installed> {
     fsutil::ensure_dir(&layout.installed_dir(profile))?;
     let dest = layout.installed_apk(profile, package);
-    fsutil::link_or_copy(store_path, &dest)?;
-    fsutil::write_json(&layout.package_record(profile, package), &Value::Object(record))?;
+    crate::splits::publish(layout, profile, package, store_path, record)?;
     let menu_entry = atl::install_menu_entry(layout, profile, &dest).unwrap_or(false);
     Ok(Installed { package: package.to_string(), menu_entry })
 }
@@ -187,6 +190,7 @@ pub fn install(
     }
     progress(0.3);
     let info = atl::inspect(&layout.profile_base(profile), &incoming.path)?;
+    crate::splits::check(&info)?;
     progress(0.6);
     let package = info
         .get("packageName")
@@ -220,9 +224,12 @@ pub fn install_existing(
     profiles.get(from)?;
     require_installed(layout, from, package)?;
     let from_record = record(layout, from, package);
-    let (sha, store_path) = match from_record.as_ref().and_then(|r| r.get("apkSha256")).and_then(Value::as_str) {
+    let (sha, store_path) = match from_record.as_ref().and_then(crate::splits::source_hash) {
         Some(sha) if store::valid_sha256(sha) && fsutil::is_regular_file(&layout.store_file(sha)) => {
             (sha.to_string(), layout.store_file(sha))
+        }
+        _ if from_record.as_ref().is_some_and(|r| r.contains_key("bundleSha256")) => {
+            return Err(Error::Invalid("The original APK set is missing".into()))
         }
         // Installed before the service existed: put it into the store now.
         _ => store::add_file(layout, &layout.installed_apk(from, package), None)?,
@@ -344,6 +351,7 @@ pub fn uninstall(layout: &Layout, profiles: &Profiles, profile: &str, package: &
     }
     remove_menu_entry(layout, profile, package);
     fsutil::remove_all(&layout.installed_apk(profile, package))?;
+    fsutil::remove_all(&layout.installed_dir(profile).join(format!("{package}.splits")))?;
     let registry = layout.registry_dir(profile);
     fsutil::remove_all(&layout.package_record(profile, package))?;
     for ext in ["png", "webp", "jpg", "svg"] {

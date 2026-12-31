@@ -27,6 +27,7 @@ public final class ApkBundle {
 	/** What a bundle unpacked to. The base APK comes first in {@link #apks}. */
 	static final class Unpacked {
 		String kind;
+		boolean consistentVersions = true;
 		final List<File> apks = new ArrayList<>();
 		final List<File> obbs = new ArrayList<>();
 		final List<String> obbNames = new ArrayList<>();
@@ -156,6 +157,8 @@ public final class ApkBundle {
 			PackageInfo info = PackageManager.readArchive(apk.getPath(), PackageManager.GET_SIGNATURES);
 			if (info == null)
 				throw new IOException(apk.getName() + " in " + bundle.getName() + " is not an Android app (it may be encrypted)");
+			if (baseInfo.getLongVersionCode() != info.getLongVersionCode())
+				result.consistentVersions = false;
 			if (!baseInfo.packageName.equals(info.packageName))
 				throw new IOException(apk.getName() + " belongs to " + info.packageName + ", not " + baseInfo.packageName);
 			if (baseSigners.isEmpty() || !baseSigners.equals(ApkInspector.signers(info)))

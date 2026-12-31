@@ -74,11 +74,11 @@ pub fn export(
             m.insert("source".into(), "file".into());
             m
         });
-        let sha = match rec.get("apkSha256").and_then(Value::as_str) {
+        let sha = match crate::splits::source_hash(&rec) {
             Some(sha) if store::valid_sha256(sha) => sha.to_string(),
             _ => store::sha256_of(&installed)?,
         };
-        rec.insert("apkSha256".into(), sha.clone().into());
+        rec.entry("apkSha256").or_insert_with(|| sha.clone().into());
         append_bytes(&mut tar, &format!("packages/{package}.json"), &json_bytes(&Value::Object(rec))?)?;
         let from_store = layout.store_file(&sha);
         let path = if fsutil::is_regular_file(&from_store) { from_store } else { installed };
@@ -311,7 +311,7 @@ fn import_into(
             else {
                 continue;
             };
-            let Some(sha) = rec.get("apkSha256").and_then(Value::as_str).filter(|s| store::valid_sha256(s)) else {
+            let Some(sha) = crate::splits::source_hash(rec).filter(|s| store::valid_sha256(s)) else {
                 continue;
             };
             let apk = staging.join("apks").join(format!("{sha}.apk"));
@@ -319,8 +319,7 @@ fn import_into(
                 return Err(Error::Invalid(format!("The archive lacks the APK of {package}")));
             }
             let (_, store_path) = store::add_file(layout, &apk, Some(sha))?;
-            fsutil::link_or_copy(&store_path, &layout.installed_apk(&id, package))?;
-            fsutil::write_json(&layout.package_record(&id, package), &Value::Object(rec.clone()))?;
+            crate::splits::publish(layout, &id, package, &store_path, rec.clone())?;
             let _ = crate::atl::install_menu_entry(layout, &id, &layout.installed_apk(&id, package));
             progress(0.4 + 0.6 * (n + 1) as f64 / total);
         }

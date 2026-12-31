@@ -528,7 +528,7 @@ class Run:
         seen = self.launch('package-installer', apk, 'org.atl.fixtures.packageinstaller.InstallerFixture',
                            90, until='ATL_PKGINSTALLER_COMPLETE')
         markers = ('CAN_REQUEST_false', 'INSTALLER_null', 'INHERIT_REJECTED', 'SESSION_LISTED',
-                   'OFFSET_WRITE_OK', 'SPLIT_REJECTED', 'ABANDON_OK', 'STATUS_SESSION_MATCHES',
+                   'OFFSET_WRITE_OK', 'SPLIT_STAGED', 'ABANDON_OK', 'STATUS_SESSION_MATCHES',
                    'STATUS_TERMINAL_2', 'COMPLETE')
         missing = [m for m in markers if 'ATL_PKGINSTALLER_' + m not in seen['log']]
         bad = ('UNEXPECTEDLY', 'STATUS_NOT_TERMINAL_', 'STATUS_NEVER_DELIVERED', 'ATL_PKGINSTALLER_FAILED')

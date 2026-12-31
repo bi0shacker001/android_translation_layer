@@ -28,7 +28,7 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * A bounded PackageInstaller: one APK per session, {@link SessionParams#MODE_FULL_INSTALL} only.
+ * A bounded PackageInstaller: one package per session, {@link SessionParams#MODE_FULL_INSTALL} only.
  *
  * <p>Install confirmation is the host's, not Android's: {@link Session#commit} hands the staged
  * file to the ATL runtime service (doc/RuntimeService.md, {@code atl.install}), which checks it,
@@ -36,7 +36,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * bytes approved into this app's own profile. The status intent is sent only after that finished,
  * so it is always terminal: {@link #STATUS_SUCCESS}, a failure, or {@link #STATUS_FAILURE_ABORTED}
  * when the person declined. {@link #STATUS_PENDING_USER_ACTION} is never sent because there is no
- * Android activity to hand the app. Split APKs, {@code MODE_INHERIT_EXISTING} and uninstall are
+ * Android activity to hand the app. {@code MODE_INHERIT_EXISTING} and uninstall are
  * not supported and fail explicitly. A session lives in this process only and its staged file is
  * removed when it ends.
  */
@@ -95,12 +95,12 @@ public class PackageInstaller {
 
 	// ---- Sessions ----
 
-	/** Creates a session. Only a full single-APK install is supported. */
+	/** Creates a session. Only a full install is supported. */
 	public int createSession(SessionParams params) throws IOException {
 		if (params == null)
 			throw new NullPointerException("params");
 		if (params.mode != SessionParams.MODE_FULL_INSTALL)
-			throw new IllegalArgumentException("Only MODE_FULL_INSTALL is supported; MODE_INHERIT_EXISTING and split APKs are not");
+			throw new IllegalArgumentException("Only MODE_FULL_INSTALL is supported; MODE_INHERIT_EXISTING is not");
 		if (params.appPackageName != null && !ATLInstallSource.validPackage(params.appPackageName))
 			throw new IllegalArgumentException("Not a package name: " + params.appPackageName);
 		SessionState state;
@@ -229,13 +229,22 @@ public class PackageInstaller {
 				status = STATUS_FAILURE_INVALID;
 				message = problem;
 			} else {
-				String staged = ATLInstallSource.sha256(state.apk());
-				ATLProfile.InstallResult result = ATLProfile.requestInstall(state.apk().getPath(), state.params.appPackageName);
+				File payload = state.payload();
+				String staged = ATLInstallSource.sha256(payload);
+				ATLProfile.InstallResult result = ATLProfile.requestInstall(payload.getPath(), state.params.appPackageName);
 				status = statusFor(result);
 				message = messageFor(result);
 				if (status == STATUS_SUCCESS) {
 					installed = result.packageName;
-					String wrong = verifyInstalled(installed, staged);
+					String wrong;
+					if (state.files.size() == 1) {
+						wrong = verifyInstalled(installed, staged);
+					} else if (!staged.equals(ATLInstallSource.recordString(installed, "bundleSha256"))) {
+						wrong = "The approved APK set was not installed";
+					} else {
+						String base = ATLInstallSource.recordString(installed, "apkSha256");
+						wrong = base == null ? "Missing base APK receipt" : verifyInstalled(installed, base);
+					}
 					if (wrong != null) {
 						status = STATUS_FAILURE;
 						message = wrong;
@@ -358,8 +367,8 @@ public class PackageInstaller {
 		final int id;
 		final SessionParams params;
 		final File dir;
-		String name; // the one APK's name, set by the first openWrite
-		long declaredLength = -1;
+		final Map<String, File> files = new LinkedHashMap<>();
+		final Map<String, Long> lengths = new LinkedHashMap<>();
 		int openStreams;
 		boolean committed;
 		boolean finished;
@@ -371,8 +380,31 @@ public class PackageInstaller {
 			this.dir = dir;
 		}
 
-		File apk() {
-			return new File(dir, "base.apk");
+		// Caller names are logical keys only, never paths or raw archive entries.
+		File payload() throws IOException {
+			if (files.size() == 1)
+				return files.values().iterator().next();
+			File archive = new File(dir, "session.apks");
+			try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(archive))) {
+				zip.setLevel(0);
+				byte[] buffer = new byte[65536];
+				int index = 0;
+				for (Map.Entry<String, File> entry : files.entrySet()) {
+					String key = entry.getKey();
+					String name = key.equals("base.apk") || key.equals("base-master.apk") ? "base.apk" : "part" + index + ".apk";
+					index++;
+					zip.putNextEntry(new java.util.zip.ZipEntry(name));
+					try (InputStream input = new FileInputStream(entry.getValue())) {
+						int n;
+						while ((n = input.read(buffer)) > 0)
+							zip.write(buffer, 0, n);
+					}
+					zip.closeEntry();
+				}
+			}
+			if (archive.length() > MAX_APK_BYTES)
+				throw new IOException("Install session exceeds the size limit");
+			return archive;
 		}
 
 		SessionInfo info() {
@@ -390,13 +422,19 @@ public class PackageInstaller {
 
 		/** Null if the staged file can be installed, else a sentence for the app's developer. */
 		String problemWithStagedFile() {
-			File apk = apk();
-			if (name == null || !apk.isFile())
+			if (files.isEmpty())
 				return "No APK was written to the session";
-			if (declaredLength >= 0 && apk.length() != declaredLength)
-				return "The APK has " + apk.length() + " bytes, but the session announced " + declaredLength;
-			if (apk.length() == 0)
-				return "The APK is empty";
+			long remaining = MAX_APK_BYTES;
+			for (Map.Entry<String, File> entry : files.entrySet()) {
+				File file = entry.getValue();
+				long size = file.length();
+				if (!file.isFile() || size == 0 || size > remaining)
+					return "Missing, empty or oversized APK";
+				remaining -= size;
+				Long expected = lengths.get(entry.getKey());
+				if (expected != null && expected.longValue() != size)
+					return "The APK has " + size + " bytes, but the session announced " + expected;
+			}
 			return null;
 		}
 	}
@@ -414,9 +452,9 @@ public class PackageInstaller {
 		}
 
 		/**
-		 * Opens a stream that writes the session's one APK at {@code offsetBytes}. Nothing is
+		 * Opens a stream that writes one named APK at {@code offsetBytes}. Nothing is
 		 * truncated (as on Android); {@code lengthBytes} is the file's final size or -1 when
-		 * unknown, and is checked at commit. A second file name is a split APK and is refused.
+		 * unknown, and is checked at commit. Distinct names stage independent APKs.
 		 */
 		public OutputStream openWrite(String name, long offsetBytes, long lengthBytes) throws IOException {
 			if (name == null || name.isEmpty() || name.equals(".") || name.equals("..") || name.indexOf('/') >= 0 || name.indexOf('\0') >= 0)
@@ -428,12 +466,16 @@ public class PackageInstaller {
 			synchronized (state) {
 				if (state.finished || state.committed)
 					throw new IllegalStateException("The session was already committed or abandoned");
-				if (state.name != null && !state.name.equals(name))
-					throw new IOException("Split APKs are not supported: the session already has \"" + state.name + "\"");
-				state.name = name;
+				File target = state.files.get(name);
+				if (target == null) {
+					if (state.files.size() >= 512)
+						throw new IOException("Too many APKs in this session");
+					target = new File(state.dir, "file-" + state.files.size() + ".apk");
+				}
+				RandomAccessFile file = new RandomAccessFile(target, "rw");
+				state.files.put(name, target);
 				if (lengthBytes >= 0)
-					state.declaredLength = lengthBytes;
-				RandomAccessFile file = new RandomAccessFile(state.apk(), "rw");
+					state.lengths.put(name, lengthBytes);
 				try {
 					file.seek(offsetBytes);
 				} catch (IOException e) {
@@ -454,15 +496,15 @@ public class PackageInstaller {
 
 		public InputStream openRead(String name) throws IOException {
 			synchronized (state) {
-				if (name == null || !name.equals(state.name) || !state.apk().isFile())
+				if (!state.files.containsKey(name))
 					throw new FileNotFoundException(name);
-				return new FileInputStream(state.apk());
+				return new FileInputStream(state.files.get(name));
 			}
 		}
 
 		public String[] getNames() throws IOException {
 			synchronized (state) {
-				return state.name == null ? new String[0] : new String[] {state.name};
+				return state.files.keySet().toArray(new String[0]);
 			}
 		}
 
