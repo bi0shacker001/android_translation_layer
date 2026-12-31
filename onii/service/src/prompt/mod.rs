@@ -123,9 +123,7 @@ mod tests {
 
     impl TestDir {
         fn new(name: &str) -> TestDir {
-            Self::create_in(&std::env::temp_dir(), name, || {
-                NEXT_DIR.fetch_add(1, Ordering::SeqCst)
-            })
+            Self::create_in(&std::env::temp_dir(), name, || NEXT_DIR.fetch_add(1, Ordering::SeqCst))
         }
 
         /// Atomically creates a new 0700 directory. Only `AlreadyExists` is retried, with a new
@@ -133,8 +131,7 @@ mod tests {
         fn create_in(base: &Path, name: &str, mut next: impl FnMut() -> usize) -> TestDir {
             loop {
                 let n = next();
-                let dir =
-                    base.join(format!("rainbow-android-prompt-{}-{n}-{name}", std::process::id()));
+                let dir = base.join(format!("rainbow-android-prompt-{}-{n}-{name}", std::process::id()));
                 match fs::DirBuilder::new().mode(0o700).create(&dir) {
                     Ok(()) => return TestDir(dir),
                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -164,10 +161,7 @@ mod tests {
     fn answers_come_from_status_and_line() {
         let t = Duration::from_secs(10);
         assert_eq!(ask_script("allow", "cat >/dev/null; echo allow", "{}", t), Answer::Allow);
-        assert_eq!(
-            ask_script("cancel", "cat >/dev/null; echo cancelled; exit 10", "{}", t),
-            Answer::Cancelled
-        );
+        assert_eq!(ask_script("cancel", "cat >/dev/null; echo cancelled; exit 10", "{}", t), Answer::Cancelled);
         // "allow" with a failing status, or a status without the line, is not an allow.
         let liar = ask_script("liar", "cat >/dev/null; echo allow; exit 3", "{}", t);
         assert!(matches!(liar, Answer::Refused(_)));
@@ -181,8 +175,7 @@ mod tests {
     #[test]
     fn test_dir_never_adopts_or_removes_an_existing_path() {
         let base = TestDir::new("existing-base");
-        let existing =
-            base.0.join(format!("rainbow-android-prompt-{}-0-x", std::process::id()));
+        let existing = base.0.join(format!("rainbow-android-prompt-{}-0-x", std::process::id()));
         fs::create_dir(&existing).unwrap();
         let marker = existing.join("keep");
         fs::write(&marker, "x").unwrap();
