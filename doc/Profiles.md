@@ -81,7 +81,17 @@ profile base) and `_apks_/`. ATL reads them.
   that finds `ATL_DATA_ROOT` takes the data root from it instead of `ANDROID_APP_DATA_DIR`. Menu entries and D-Bus service files it writes for a profile other than `personal`
   start ATL with `ATL_PROFILE=<id>` and the data root as it was given, never the profile base.
 - A profile other than `personal` needs both its profile base and its record; either missing
-  is "no such profile" (status 2).
+  is "no such profile" (status 2). A profile base, record or the directories holding them that
+  exist but that this process may not open (permission denied) is refused with status 3, like a
+  paused or locked profile, never reported as missing.
+- When ATL refuses a profile and its command line carries `--gapplication-app-id` (every menu
+  entry and D-Bus service file ATL writes does), it also posts one desktop notification
+  (`org.freedesktop.Notifications.Notify`, app name "Android apps", hint `desktop-entry` =
+  `com.oniimediaworks.rainbow.AndroidApps`) naming the app from its menu entry and saying why:
+  the profile is paused, locked, not active, can't be opened, no longer exists, or the id is not
+  valid. Hints `x-rainbow-android-app-id` and `x-rainbow-android-profile-failure` (`paused`,
+  `locked`, `inactive`, `denied`, `missing`, `invalid`) carry the same for tests and shells. The
+  exit status does not change. A plain command line only gets the line on stderr.
 
 ## Application and window id
 
@@ -95,6 +105,12 @@ same id: `/tmp/atl_cache/<package>/` in `personal`, `/tmp/atl_cache/<package>.p_
 can run in several profiles at once because the ids differ. Menu entries for profiles
 other than `personal` are named `<App label> (<profile name>)` and carry
 `X-Rainbow-Android-Profile=<id>` beside `X-Rainbow-Android-App=true`.
+
+Every menu entry has the desktop actions `app-info` ("App info") and `uninstall` ("Uninstall"),
+which run `rainbow-android-apps --app <package>` and `rainbow-android-apps --uninstall <package>`,
+with `--profile <id>` added outside `personal`. The Android apps window opens that profile's own
+copy (uninstall asks first) and, when the profile is missing, paused or locked or the app is not
+installed there, stays on its list and says so instead of opening another profile's copy.
 
 ## Android API behaviour
 

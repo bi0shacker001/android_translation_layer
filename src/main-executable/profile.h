@@ -12,9 +12,16 @@
  * the profile. It sets ATL_PROFILE to the id, which is how the Java side learns it.
  *
  * Returns 0 to go on, or the exit status: 2 for an id that is not valid or has no profile,
- * 3 for a profile that is paused or locked.
+ * 3 for a profile that is paused or locked, or that is there but may not be opened.
  */
 int atl_profile_init(int *argc, char ***argv);
+
+/*
+ * After atl_profile_init() refused: when argv carries --gapplication-app-id (every menu entry
+ * and D-Bus service file ATL writes does), tell the person why through a desktop notification,
+ * since nobody sees stderr there. Does nothing for a command line or when init did not refuse.
+ */
+void atl_profile_report_launch_failure(int argc, char **argv);
 
 /* The profile id ("personal" when none was given). */
 const char *atl_profile_id(void);

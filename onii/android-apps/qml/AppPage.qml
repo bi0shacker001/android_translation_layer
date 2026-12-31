@@ -315,6 +315,7 @@ Kirigami.ScrollablePage {
 
     Kirigami.PromptDialog {
         id: uninstallDialog
+        objectName: "androidUninstallDialog"
         title: qsTr("Remove %1?").arg(page.label)
         standardButtons: Kirigami.Dialog.NoButton
         QQC2.CheckBox {

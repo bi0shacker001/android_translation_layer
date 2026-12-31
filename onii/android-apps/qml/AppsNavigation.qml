@@ -18,6 +18,7 @@ QtObject {
     function openFile(path) {
         if (!backend.packageActions || typeof path !== "string" || path.length === 0)
             return false
+        linkProblem = ""
         stack.push(Qt.resolvedUrl("InstallPage.qml"), { path: path, backend: backend, navigation: navigation })
         return true
     }
@@ -26,6 +27,7 @@ QtObject {
         if (!backend.packageActions || typeof packageName !== "string"
                 || !backend.apps.some(app => app.packageName === packageName))
             return false
+        linkProblem = ""
         clearToRoot()
         stack.push(Qt.resolvedUrl("AppPage.qml"), { packageName: packageName, askUninstall: askUninstall === true,
                                                    backend: backend, navigation: navigation })
@@ -33,25 +35,48 @@ QtObject {
     }
 
     function selectProfile(profile) {
+        linkProblem = ""
         clearToRoot()
         backend.selectProfile(profile)
     }
 
-    // Shared startup/activation deep link. Wait for the confirmed inventory, and never
-    // reinterpret a read-only/locked or missing profile as the personal copy of a package.
+    // Shared startup/activation deep link (menu entry actions, Settings --args). Wait for the
+    // confirmed inventory, and never reinterpret a read-only/locked or missing profile as the
+    // personal copy of a package. A link that cannot open says why in linkProblem, which the
+    // list page shows, instead of leaving the person on another profile's list without a word.
     property var pendingLink: []
-    readonly property bool linkPending: pendingLink.length === 2
+    readonly property bool linkPending: pendingLink.length === 3
     property string expectedProfile: ""
+    property string linkProblem: ""
 
-    function beginAppLink(profile, packageName) {
-        pendingLink = profile && packageName ? [profile, packageName] : []
+    function beginAppLink(profile, packageName, askUninstall) {
+        pendingLink = profile && packageName ? [profile, packageName, askUninstall === true] : []
         expectedProfile = backend.selectedProfile
+        linkProblem = ""
         clearToRoot()
         Qt.callLater(followAppLink)
     }
 
+    function profileRecord(profile) {
+        return backend.profiles.find(item => item.id === profile)
+    }
+
+    // Why a link to packageName in profile could not open, in words for the person.
+    function linkProblemText(profile, packageName) {
+        const record = profileRecord(profile)
+        if (!record)
+            return qsTr("No Android profile called “%1” is available, so the app “%2” can't be shown.").arg(profile).arg(packageName)
+        if (record.state === "locked")
+            return qsTr("%1 is locked. Unlock it to see this app.").arg(record.name)
+        if (record.state === "paused")
+            return qsTr("%1 is paused. Resume it to see this app.").arg(record.name)
+        if (backend.listError)
+            return qsTr("The apps in %1 can't be listed right now, so this app can't be shown.").arg(record.name)
+        return qsTr("“%1” isn't installed in %2.").arg(packageName).arg(record.name)
+    }
+
     function followAppLink() {
-        if (pendingLink.length !== 2)
+        if (pendingLink.length !== 3)
             return
         if (backend.selectedProfile !== expectedProfile) {
             pendingLink = []
@@ -60,18 +85,24 @@ QtObject {
         if (backend.loading)
             return
         const profile = pendingLink[0]
-        if (!backend.profiles.some(item => item.id === profile)) {
+        const packageName = pendingLink[1]
+        if (!profileRecord(profile)) {
             pendingLink = []
+            // An empty list means the service itself could not answer; the list page says that.
+            if (backend.profiles.length > 0)
+                linkProblem = linkProblemText(profile, packageName)
             return
         }
         if (backend.selectedProfile !== profile) {
             expectedProfile = profile
-            selectProfile(profile)
+            clearToRoot()
+            backend.selectProfile(profile)
             return
         }
-        const packageName = pendingLink[1]
+        const askUninstall = pendingLink[2]
         pendingLink = []
-        openApp(packageName, false)
+        if (!openApp(packageName, askUninstall))
+            linkProblem = linkProblemText(profile, packageName)
     }
 
     property Connections linkSignals: Connections {

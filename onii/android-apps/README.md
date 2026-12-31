@@ -48,7 +48,10 @@ the first-build plan in its comments.
   permission answers in `_registry_/<package>.grants.json` and the WebView list in
   `~/.config/atl/webview-allowlist`.
 - `rainbow-android-apps` opens the list; `rainbow-android-apps FILE.apk` opens the install
-  confirm; `--app PACKAGE` opens an app's page; `--uninstall PACKAGE` asks to remove it.
+  confirm; `--app PACKAGE` opens an app's page; `--uninstall PACKAGE` asks to remove it. Both
+  take `--profile ID` (default `personal`), which is what every menu entry's App info and
+  Uninstall actions pass. When that profile is missing, paused or locked, or the app isn't
+  installed there, the list stays open and says why instead of opening another profile's copy.
 - `rainbow-android-apps --confirm-install` is the question the runtime service asks before it
   installs an APK an Android app requested (`doc/RuntimeService.md`, `atl.install`). It takes
   no other argument; the service writes the metadata it reviewed as JSON on standard input.

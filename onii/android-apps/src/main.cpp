@@ -32,19 +32,24 @@ int main(int argc, char *argv[])
 	parser.addHelpOption();
 	QCommandLineOption appOption(QStringLiteral("app"), QObject::tr("Open the page of an installed app."), QStringLiteral("package"));
 	QCommandLineOption uninstallOption(QStringLiteral("uninstall"), QObject::tr("Ask to remove an installed app."), QStringLiteral("package"));
-	QCommandLineOption profileOption(QStringLiteral("profile"), QObject::tr("Select the Android profile for --app (default: personal)."), QStringLiteral("profile"));
+	QCommandLineOption profileOption(QStringLiteral("profile"), QObject::tr("Select the Android profile for --app or --uninstall (default: personal)."), QStringLiteral("profile"));
 	parser.addOption(profileOption);
 	parser.addOption(appOption);
 	parser.addOption(uninstallOption);
 	parser.addPositionalArgument(QStringLiteral("file"), QObject::tr("An .apk file to install."), QStringLiteral("[file.apk]"));
 	parser.process(app);
 
+	// Menu entries call --app/--uninstall PACKAGE --profile ID (src/main-executable/main.c,
+	// write_own_launcher): exactly one package, in exactly one profile.
 	const auto profile = parser.isSet(profileOption) ? parser.value(profileOption) : QStringLiteral("personal");
 	static const QRegularExpression profilePattern(QStringLiteral("\\A[a-z][a-z0-9-]{0,31}\\z"));
-	if ((parser.isSet(profileOption) && (!parser.isSet(appOption) || parser.values(profileOption).size() != 1
-	      || parser.isSet(uninstallOption) || !parser.positionalArguments().isEmpty()))
-	    || (parser.isSet(appOption) && (!Backend::validPackage(parser.value(appOption)) || !profilePattern.match(profile).hasMatch()))) {
-		QTextStream(stderr) << QObject::tr("Expected --app PACKAGE [--profile PROFILE].") << Qt::endl;
+	const bool appLink = parser.isSet(appOption), uninstallLink = parser.isSet(uninstallOption);
+	const QString package = appLink ? parser.value(appOption) : parser.value(uninstallOption);
+	if ((parser.isSet(profileOption) && (appLink == uninstallLink || parser.values(profileOption).size() != 1
+	      || !parser.positionalArguments().isEmpty()))
+	    || ((appLink || uninstallLink) && (parser.values(appLink ? appOption : uninstallOption).size() != 1
+	      || !Backend::validPackage(package) || !profilePattern.match(profile).hasMatch()))) {
+		QTextStream(stderr) << QObject::tr("Expected --app PACKAGE or --uninstall PACKAGE, with an optional --profile PROFILE.") << Qt::endl;
 		return 2;
 	}
 

@@ -445,6 +445,13 @@ private Q_SLOTS:
         QTest::newRow("missing-package") << QStringLiteral("personal") << QStringLiteral("org.example.missing") << QStringLiteral("personal") << false;
     }
 
+    // What the list page says when a menu entry's App info or Uninstall cannot open its app.
+    static QString linkProblem(QQuickWindow *window)
+    {
+        auto *message = findItem(window->contentItem(), "androidAppLinkProblem");
+        return message && message->isVisible() ? message->property("text").toString() : QString();
+    }
+
     void standaloneDeepLinkUsesSameNavigation()
     {
         QFETCH(QString, profile);
@@ -472,6 +479,7 @@ private Q_SLOTS:
         QVERIFY(routes);
         QTRY_VERIFY(!routes->property("linkPending").toBool());
         if (detail) {
+            QVERIFY(linkProblem(window).isEmpty());
             QTRY_VERIFY(findItem(window->contentItem(), "androidAppDetails"));
             QCOMPARE(findItem(window->contentItem(), "androidAppDetails")->property("packageName").toString(), package);
             if (profile == QStringLiteral("work")) {
@@ -491,6 +499,18 @@ private Q_SLOTS:
         } else {
             QVERIFY(!findItem(window->contentItem(), "androidAppDetails"));
             QVERIFY(!QFile::exists(temp.filePath("inspect.log")));
+            // Never a silent landing on another list: the reason is on screen.
+            QTRY_VERIFY(!linkProblem(window).isEmpty());
+            const QString problem = linkProblem(window);
+            if (profile == QStringLiteral("nap"))
+                QVERIFY2(problem.contains("paused"), qPrintable(problem));
+            else if (profile == QStringLiteral("secret"))
+                QVERIFY2(problem.contains("locked"), qPrintable(problem));
+            else if (profile == QStringLiteral("missing"))
+                QVERIFY2(problem.contains("“missing”") && problem.contains(package), qPrintable(problem));
+            else
+                QVERIFY2(problem.contains(package) && problem.contains("Personal"), qPrintable(problem));
+            saveCapture(*window, QStringLiteral("standalone-link-%1").arg(QString::fromUtf8(QTest::currentDataTag())));
             if (profile == QStringLiteral("nap")) {
                 QVERIFY(service.requested.contains(profile));
                 QVERIFY(!backend.packageActions());
@@ -501,6 +521,36 @@ private Q_SLOTS:
                 QVERIFY(backend.listError().contains("locked", Qt::CaseInsensitive));
             }
         }
+    }
+
+    // A work menu entry's Uninstall action: Work's page with the uninstall question open, and
+    // nothing removed until the person answers.
+    void standaloneUninstallLinkOpensProfileQuestion()
+    {
+        service.requested.clear();
+        service.calls.clear();
+        Backend backend;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("Atl"), &backend);
+        engine.rootContext()->setContextProperty(QStringLiteral("startFile"), QString());
+        engine.rootContext()->setContextProperty(QStringLiteral("startApp"), QString());
+        engine.rootContext()->setContextProperty(QStringLiteral("startProfile"), QStringLiteral("work"));
+        engine.rootContext()->setContextProperty(QStringLiteral("startUninstall"), QStringLiteral("org.example.same"));
+        engine.load(QUrl(QStringLiteral("qrc:/org/oniimediaworks/rainbow/androidapps/qml/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        backend.refresh();
+        QTRY_COMPARE(backend.selectedProfile(), QStringLiteral("work"));
+        QTRY_VERIFY(findItem(window->contentItem(), "androidAppDetails"));
+        QCOMPARE(findItem(window->contentItem(), "androidAppDetails")->property("packageName").toString(), QStringLiteral("org.example.same"));
+        auto *dialog = findItem(window->contentItem(), "androidAppDetails")->findChild<QObject *>("androidUninstallDialog");
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("opened").toBool() || dialog->property("visible").toBool());
+        QVERIFY(linkProblem(window).isEmpty());
+        for (const auto &call : std::as_const(service.calls))
+            QVERIFY2(!call.startsWith(QStringLiteral("Uninstall")), qPrintable(call));
+        saveCapture(*window, "standalone-work-uninstall-question");
     }
 #endif
 };

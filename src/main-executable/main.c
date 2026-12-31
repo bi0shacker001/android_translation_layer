@@ -291,12 +291,14 @@ static gboolean write_own_launcher(const char *base, const char *package, const 
 	g_string_append_printf(out, "StartupWMClass=%s\n"
 	                            "X-Rainbow-Android-App=true\n",
 	                       launch_id);
-	// The Android apps window opens a profile's app page with --profile; its uninstall flow stays personal-only.
+	// App info and Uninstall open the Android apps window on this profile's own copy (--profile),
+	// which asks before removing anything and says why when the profile or app is gone.
 	if (!atl_profile_is_personal())
 		g_string_append_printf(out, "X-Rainbow-Android-Profile=%s\n"
-		                            "Actions=app-info;\n"
-		                            "\n[Desktop Action app-info]\nName=App info\nExec=rainbow-android-apps --app %s --profile %s\n",
-		                       atl_profile_id(), package, atl_profile_id());
+		                            "Actions=app-info;uninstall;\n"
+		                            "\n[Desktop Action app-info]\nName=App info\nExec=rainbow-android-apps --app %s --profile %s\n"
+		                            "\n[Desktop Action uninstall]\nName=Uninstall\nExec=rainbow-android-apps --uninstall %s --profile %s\n",
+		                       atl_profile_id(), package, atl_profile_id(), package, atl_profile_id());
 	else
 		g_string_append_printf(out, "Actions=app-info;uninstall;\n"
 		                            "\n[Desktop Action app-info]\nName=App info\nExec=rainbow-android-apps --app %s\n"
@@ -1219,8 +1221,10 @@ int main(int argc, char **argv)
 	libc_bio_set_apply_path_overrides_func(apply_path_overrides);
 
 	int profile_status = atl_profile_init(&argc, &argv);
-	if (profile_status)
+	if (profile_status) {
+		atl_profile_report_launch_failure(argc, argv);
 		return profile_status;
+	}
 
 	if (argc == 3 && !strcmp(argv[1], "--inspect"))
 		return inspect_command(argv[2], "inspect");

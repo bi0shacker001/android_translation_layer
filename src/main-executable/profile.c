@@ -1,6 +1,7 @@
 #include "profile.h"
 
 #include <errno.h>
+#include <gio/gio.h>
 #include <fcntl.h>
 #include <glib/gstdio.h>
 #include <stdio.h>
@@ -15,6 +16,9 @@
 static char *profile_id = NULL;
 static char *profile_name = NULL;
 static char *original_data_dir = NULL; // ANDROID_APP_DATA_DIR before init, NULL if unset
+/* Why atl_profile_init() refused, for atl_profile_report_launch_failure(): "invalid", "missing",
+ * "denied", "paused", "locked" or "inactive". NULL when it did not refuse. */
+static const char *failure = NULL;
 
 /* doc/Profiles.md "Identity": 1 to 32 of a-z 0-9 '-', starting with a letter. */
 static gboolean valid_id(const char *id)
@@ -189,14 +193,19 @@ fail:
 	return NULL;
 }
 
-/* Reads <root>/_profiles_/<id>.json without following symbolic links. NULL if absent or unreadable. */
-static char *read_record(int root, const char *id)
+/* Reads <root>/_profiles_/<id>.json without following symbolic links. NULL if absent or unreadable;
+ * *denied is set when the directory or file exists but this process may not open it. */
+static char *read_record(int root, const char *id, gboolean *denied)
 {
 	g_autofd int dir = openat(root, "_profiles_", DIR_FLAGS);
-	if (dir < 0)
+	if (dir < 0) {
+		*denied = errno == EACCES || errno == EPERM;
 		return NULL;
+	}
 	g_autofree char *name = g_strconcat(id, ".json", NULL);
 	g_autofd int fd = openat(dir, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0)
+		*denied = errno == EACCES || errno == EPERM;
 	struct stat st;
 	if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > RECORD_MAX)
 		return NULL;
@@ -282,6 +291,7 @@ int atl_profile_init(int *argc, char ***argv)
 	const char *requested = take_option(argc, argv, &bad);
 	if (bad) {
 		fprintf(stderr, "error: --profile takes one profile id, given once\n");
+		failure = "invalid";
 		return 2;
 	}
 	if (!requested) {
@@ -290,6 +300,7 @@ int atl_profile_init(int *argc, char ***argv)
 	}
 	if (!valid_id(requested)) {
 		fprintf(stderr, "error: \"%s\" is not a valid Android profile id\n", requested);
+		failure = "invalid";
 		return 2;
 	}
 	profile_id = g_strdup(requested);
@@ -304,29 +315,45 @@ int atl_profile_init(int *argc, char ***argv)
 		return 0;
 	}
 
+	// A profile that is there but that this process may not open (EACCES, EPERM) is refused like
+	// a paused one (status 3), not reported as missing (doc/Profiles.md, "Entering a profile").
+	gboolean denied = FALSE;
 	g_autofd int root = open_root(root_path);
+	if (root < 0)
+		denied = errno == EACCES || errno == EPERM;
 	g_autofd int profiles = root < 0 ? -1 : openat(root, "profiles", DIR_FLAGS);
+	if (root >= 0 && profiles < 0)
+		denied = errno == EACCES || errno == EPERM;
 	g_autofd int base = profiles < 0 ? -1 : openat(profiles, profile_id, DIR_FLAGS);
-	g_autofree char *text = root < 0 ? NULL : read_record(root, profile_id);
+	if (profiles >= 0 && base < 0)
+		denied = errno == EACCES || errno == EPERM;
+	g_autofree char *text = root < 0 ? NULL : read_record(root, profile_id, &denied);
 	g_autoptr(GHashTable) record = text ? parse_record(text) : NULL;
+	if (denied) {
+		fprintf(stderr, "error: Android profile \"%s\" can't be opened: permission denied\n", profile_id);
+		failure = "denied";
+		return 3;
+	}
 	if (base < 0 || !record) {
 		fprintf(stderr, "error: there is no Android profile \"%s\"\n", profile_id);
+		failure = "missing";
 		return 2;
 	}
 	const char *id = g_hash_table_lookup(record, "id");
 	if (id && strcmp(id, profile_id)) {
 		fprintf(stderr, "error: the record of Android profile \"%s\" names another profile\n", profile_id);
+		failure = "missing";
 		return 2;
-	}
-	const char *state = g_hash_table_lookup(record, "state");
-	if (state && strcmp(state, "active")) {
-		fprintf(stderr, "error: Android profile \"%s\" is %s\n", profile_id,
-		        !strcmp(state, "paused") ? "paused" : !strcmp(state, "locked") ? "locked" : "not active");
-		return 3;
 	}
 	const char *name = g_hash_table_lookup(record, "name");
 	profile_name = g_strdup(name && *name ? name : profile_id);
 	g_strdelimit(profile_name, "\n\r\t", ' ');
+	const char *state = g_hash_table_lookup(record, "state");
+	if (state && strcmp(state, "active")) {
+		failure = !strcmp(state, "paused") ? "paused" : !strcmp(state, "locked") ? "locked" : "inactive";
+		fprintf(stderr, "error: Android profile \"%s\" is %s\n", profile_id, !strcmp(failure, "inactive") ? "not active" : failure);
+		return 3;
+	}
 
 	g_autofree char *profile_base = g_build_filename(root_path, "profiles", profile_id, NULL);
 	g_setenv("ANDROID_APP_DATA_DIR", profile_base, TRUE);
@@ -374,4 +401,70 @@ const char *atl_profile_launcher_env(const char *name)
 	if (!strcmp(name, "ATL_PROFILE"))
 		return atl_profile_is_personal() ? NULL : atl_profile_id();
 	return getenv(name);
+}
+
+/* The Name of the menu entry this tool wrote for app_id, or NULL (only entries marked as ours). */
+static char *own_entry_name(const char *app_id)
+{
+	if (!g_application_id_is_valid(app_id))
+		return NULL;
+	g_autofree char *file = g_strconcat(app_id, ".desktop", NULL);
+	g_autofree char *path = g_build_filename(g_get_user_data_dir(), "applications", file, NULL);
+	g_autoptr(GKeyFile) entry = g_key_file_new();
+	if (!g_key_file_load_from_file(entry, path, G_KEY_FILE_NONE, NULL)
+	    || !g_key_file_get_boolean(entry, G_KEY_FILE_DESKTOP_GROUP, "X-Rainbow-Android-App", NULL))
+		return NULL;
+	char *name = g_key_file_get_string(entry, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_NAME, NULL);
+	if (name && !*name)
+		g_clear_pointer(&name, g_free);
+	return name;
+}
+
+void atl_profile_report_launch_failure(int argc, char **argv)
+{
+	const char *app_id = NULL;
+	for (int i = 1; i < argc; i++) {
+		if (!strcmp(argv[i], "--gapplication-app-id") && i + 1 < argc)
+			app_id = argv[++i];
+		else if (g_str_has_prefix(argv[i], "--gapplication-app-id="))
+			app_id = argv[i] + strlen("--gapplication-app-id=");
+	}
+	// Only a start from a menu entry or D-Bus service file (they always pass the app id) has
+	// nobody watching stderr; a command line keeps its one line there.
+	if (!failure || !app_id)
+		return;
+	g_autofree char *label = own_entry_name(app_id);
+	g_autofree char *summary = label ? g_strdup_printf("Can't open %s", label) : g_strdup("Can't open this Android app");
+	const char *who = profile_name ? profile_name : profile_id ? profile_id : "?";
+	g_autofree char *body = NULL;
+	if (!strcmp(failure, "paused"))
+		body = g_strdup_printf("%s is paused. Resume it in Android apps to open this app.", who);
+	else if (!strcmp(failure, "locked"))
+		body = g_strdup_printf("%s is locked. Unlock it to open this app.", who);
+	else if (!strcmp(failure, "inactive"))
+		body = g_strdup_printf("%s is not active.", who);
+	else if (!strcmp(failure, "denied"))
+		body = g_strdup_printf("Its Android profile \u201c%s\u201d can't be opened: permission denied.", who);
+	else if (!strcmp(failure, "missing"))
+		body = g_strdup_printf("Its Android profile \u201c%s\u201d no longer exists.", who);
+	else
+		body = g_strdup("Its menu entry names an Android profile that isn't valid.");
+	g_autofree char *escaped = g_markup_escape_text(body, -1);
+
+	g_autoptr(GDBusConnection) bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
+	if (!bus)
+		return;
+	GVariantBuilder hints;
+	g_variant_builder_init(&hints, G_VARIANT_TYPE_VARDICT);
+	g_variant_builder_add(&hints, "{sv}", "desktop-entry", g_variant_new_string("com.oniimediaworks.rainbow.AndroidApps"));
+	g_variant_builder_add(&hints, "{sv}", "x-rainbow-android-app-id", g_variant_new_string(app_id));
+	g_variant_builder_add(&hints, "{sv}", "x-rainbow-android-profile-failure", g_variant_new_string(failure));
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GVariant) reply = g_dbus_connection_call_sync(
+	    bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
+	    g_variant_new("(susssasa{sv}i)", "Android apps", 0, "application-vnd.android.package-archive", summary, escaped,
+	                  NULL, &hints, -1),
+	    G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, 3000, NULL, &error);
+	if (!reply)
+		fprintf(stderr, "note: could not show a notification: %s\n", error->message);
 }

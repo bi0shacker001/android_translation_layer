@@ -50,7 +50,11 @@ private Q_SLOTS:
         QVERIFY(help.waitForFinished(10000));
         QCOMPARE(help.exitCode(), 0);
         QVERIFY(help.readAllStandardOutput().contains("--profile <profile>"));
-        for (const auto &arguments : {QStringList{"--profile", "work"}, QStringList{"--profile", "work", "--uninstall", "org.example.same"},
+        // Menu entries pass exactly one of --app/--uninstall with one --profile (main.c write_own_launcher).
+        for (const auto &arguments : {QStringList{"--profile", "work"},
+                 QStringList{"--profile", "work", "--app", "org.example.same", "--uninstall", "org.example.same"},
+                 QStringList{"--uninstall", "../org.example.same", "--profile", "work"},
+                 QStringList{"--uninstall", "org.example.same", "--profile", "work", "/tmp/file.apk"},
                  QStringList{"--app", "org.example.same", "--profile", "invalid_"}, QStringList{"--app", "org.example.same", "--profile", "work", "--profile", "personal"}}) {
             QProcess invalid;
             invalid.start(executable, arguments);
@@ -72,6 +76,9 @@ private Q_SLOTS:
         QTest::newRow("locked") << QStringList{"--profile", "secret", "--app", "org.example.same"} << QStringLiteral("personal") << false << false;
         QTest::newRow("missing-profile") << QStringList{"--profile", "missing", "--app", "org.example.same"} << QStringLiteral("personal") << false << false;
         QTest::newRow("missing-package") << QStringList{"--profile", "personal", "--app", "org.example.missing"} << QStringLiteral("personal") << false << false;
+        // The work menu entry's Uninstall action opens Work's own page (which asks first), never Personal's.
+        QTest::newRow("uninstall-work") << QStringList{"--uninstall", "org.example.same", "--profile", "work"} << QStringLiteral("work") << true << false;
+        QTest::newRow("uninstall-missing-profile") << QStringList{"--uninstall", "org.example.same", "--profile", "missing"} << QStringLiteral("personal") << false << false;
     }
 
     void actualProfileRoute()

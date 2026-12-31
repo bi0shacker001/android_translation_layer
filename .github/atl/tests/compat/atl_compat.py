@@ -423,10 +423,13 @@ class Run:
         text = open(entry).read() if os.path.isfile(entry) else ''
         ok = (code == 0 and f'--gapplication-app-id {pkg}.p_work ' in text and ' ATL_PROFILE=work ' in text
               and f'StartupWMClass={pkg}.p_work\n' in text and 'X-Rainbow-Android-Profile=work\n' in text
-              and re.search(r'^Name=.+ \(Work\)$', text, re.M) is not None and 'Desktop Action uninstall' not in text
-              and f'Exec=rainbow-android-apps --app {pkg} --profile work\n' in text and 'Actions=app-info;\n' in text)
+              and re.search(r'^Name=.+ \(Work\)$', text, re.M) is not None
+              and f'Exec=rainbow-android-apps --app {pkg} --profile work\n' in text
+              and f'Exec=rainbow-android-apps --uninstall {pkg} --profile work\n' in text and 'Actions=app-info;uninstall;\n' in text)
         self.row('t1.profile_menu_entry', 'pass' if ok else 'fail',
                  f'{os.path.basename(entry)} written' if ok else f'exit {code} entry={bool(text)}: {self.tail(out + err)} {text[:200]!r}')
+        if text:
+            self.profile_entry_points(entry, pkg, record)
         code, out, err = self.cli(['--profile', 'work', '--uninstall', pkg])
         personal_apk = f'{self.data}/_installed_apks_/{pkg}.apk'
         ok = code == 0 and not os.path.exists(entry) and not os.path.exists(f'{work}/_installed_apks_/{pkg}.apk') and os.path.isfile(personal_apk)
@@ -440,6 +443,114 @@ class Run:
         record('held', 11, 'work', 'paused')
         code = self.cli(['--profile', 'held', '--list'])[0]
         self.row('t1.profile_paused', 'pass' if code == 3 else 'fail', f'exit code {code}, want 3')
+
+    @staticmethod
+    def desktop_exec(entry_text, group='Desktop Entry'):
+        """The argv a launcher runs for a group's Exec, with no file or URL (Desktop Entry spec)."""
+        import configparser
+        import shlex
+        cp = configparser.RawConfigParser(strict=False, interpolation=None)
+        cp.optionxform = str
+        cp.read_string(entry_text)
+        args = []
+        for token in shlex.split(cp.get(group, 'Exec')):
+            if token in ('%f', '%F', '%u', '%U', '%i', '%c', '%k'):
+                continue
+            args.append(token.replace('%%', '%'))
+        return args
+
+    def run_entry(self, name, argv, seconds, env=None):
+        """Run a menu entry's command as a launcher would; returns (alive, exit code, windows, screen, log)."""
+        log_path = f'{self.out}/logs/{name}.log'
+        with open(log_path, 'w') as log:
+            p = subprocess.Popen(argv, env=env or self.env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            wins = []
+            deadline = time.time() + seconds
+            while time.time() < deadline and p.poll() is None:
+                wins = wins or [w for w in self.windows() if w.get('pid') == p.pid]
+                time.sleep(0.5)
+            alive = p.poll() is None
+            screen = self.screenshot(name)[0] if alive else None
+            if alive:
+                os.killpg(p.pid, signal.SIGTERM)
+                try:
+                    p.wait(10)
+                except subprocess.TimeoutExpired:
+                    os.killpg(p.pid, signal.SIGKILL)
+                    p.wait()
+        return alive, p.returncode, wins, screen, open(log_path, errors='replace').read()
+
+    def profile_entry_points(self, entry, pkg, record):
+        """Tracker #1019 / owner's item 24: the work profile's actual menu entry and its App info and
+        Uninstall actions, run as a launcher (KDE, Lavender) runs them; then the same entry with its
+        profile paused, locked, missing and unreadable must refuse and say why."""
+        text = open(entry).read()
+        main = self.desktop_exec(text)
+        alive, code, wins, screen, log = self.run_entry('entry-work-launch', main, 45)
+        ids = [w.get('app_id') for w in wins]
+        ok = alive and f'{pkg}.p_work' in ids
+        self.row('t1.profile_entry_launch', 'pass' if ok else 'fail',
+                 f'menu entry started window {ids}' if ok else f'alive={alive} exit={code} windows={ids}: {self.tail(log)}', screen)
+
+        manager = shutil.which('rainbow-android-apps')
+        qt = dict(self.env, QT_QPA_PLATFORM='wayland', QT_QUICK_BACKEND='software', QT_LOGGING_RULES='qt.qpa.*=false')
+        for action in ('app-info', 'uninstall'):
+            argv = self.desktop_exec(text, f'Desktop Action {action}')
+            if not manager or argv[:1] != ['rainbow-android-apps']:
+                self.row(f't1.profile_entry_{action}', 'fail', f'manager={manager} exec={argv}')
+                continue
+            alive, code, wins, screen, log = self.run_entry(f'entry-work-{action}', argv, 25, qt)
+            qml = [l for l in log.splitlines() if 'qrc:/' in l and re.search(r'Error|is not defined|Cannot|undefined', l)]
+            ok = alive and wins and not qml
+            self.row(f't1.profile_entry_{action}', 'pass' if ok else 'fail',
+                     f"{' '.join(argv)}: window drawn" if ok else f'alive={alive} exit={code} windows={len(wins)} qml={qml[:2]}: {self.tail(log)}', screen)
+
+        # Refusals through the same menu entry: exit status and the desktop notification.
+        monitor_log = f'{self.out}/logs/entry-notifications.log'
+        monitor = None
+        if shutil.which('dbus-monitor'):
+            monitor = subprocess.Popen(['dbus-monitor', '--session', "interface='org.freedesktop.Notifications',member='Notify'"],
+                                       env=self.env, stdout=open(monitor_log, 'w'), stderr=subprocess.STDOUT)
+            time.sleep(1)
+        results = {}
+        record_path = f'{self.data}/_profiles_/work.json'
+        try:
+            for state in ('paused', 'locked'):
+                record('work', 10, 'work', state)
+                results[state] = subprocess.run(main, env=self.env, capture_output=True, text=True, timeout=60).returncode
+            record('work', 10, 'work', 'active')
+            os.rename(record_path, record_path + '.away')
+            results['missing'] = subprocess.run(main, env=self.env, capture_output=True, text=True, timeout=60).returncode
+        finally:
+            if os.path.exists(record_path + '.away'):
+                os.rename(record_path + '.away', record_path)
+            record('work', 10, 'work', 'active')
+        time.sleep(1)
+        if monitor:
+            monitor.terminate()
+            monitor.wait(10)
+        seen = open(monitor_log, errors='replace').read() if monitor else ''
+        reasons = re.findall(r'string "x-rainbow-android-profile-failure"\s+variant\s+string "(\w+)"', seen)
+        apps = set(re.findall(r'string "x-rainbow-android-app-id"\s+variant\s+string "([^"]+)"', seen))
+        want = {'paused': 3, 'locked': 3, 'missing': 2}
+        ok = results == want and reasons == ['paused', 'locked', 'missing'] and apps == {f'{pkg}.p_work'}
+        self.row('t1.profile_entry_refused', 'pass' if ok else 'fail',
+                 f'exit codes {results}, notifications {reasons} for {sorted(apps)}' if monitor else 'dbus-monitor not installed')
+
+        # Permission denied: the profile is there but this process may not open it. Run as an
+        # unprivileged user, since root opens anything; no notification (another user's bus).
+        work = f'{self.data}/profiles/work'
+        mode = os.stat(work).st_mode & 0o7777
+        try:
+            os.chmod(work, 0o700)
+            r = subprocess.run(main, env=dict(self.env, HOME='/tmp'), capture_output=True, text=True, timeout=60,
+                               user=65534, group=65534, extra_groups=[])
+            ok = r.returncode == 3 and 'permission denied' in r.stderr
+            self.row('t1.profile_entry_denied', 'pass' if ok else 'fail', f'exit {r.returncode}: {self.tail(r.stderr)}')
+        except Exception as e:
+            self.row('t1.profile_entry_denied', 'fail', f'{type(e).__name__}: {e}')
+        finally:
+            os.chmod(work, mode)
 
     def t1_menu_entry(self):
         """--install --no-portal writes the menu entry and icon itself; --uninstall removes them."""

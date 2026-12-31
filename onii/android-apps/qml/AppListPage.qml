@@ -49,6 +49,15 @@ Kirigami.ScrollablePage {
     header: QQC2.Control {
         padding: Kirigami.Units.smallSpacing
         contentItem: ColumnLayout {
+            // Why a menu entry's "App info" or "Uninstall", or a Settings link, did not open
+            // the app it named (AppsNavigation.linkProblem).
+            Kirigami.InlineMessage {
+                objectName: "androidAppLinkProblem"
+                Layout.fillWidth: true
+                type: Kirigami.MessageType.Warning
+                text: page.navigation.linkProblem
+                visible: text !== ""
+            }
             RowLayout {
                 Layout.fillWidth: true
                 visible: page.backend.profiles.length > 0
