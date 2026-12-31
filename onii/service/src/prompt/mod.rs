@@ -104,56 +104,137 @@ fn ask_with(helper: &std::path::Path, review_json: &str, timeout: Duration) -> A
 mod tests {
     use super::*;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    use std::path::Path;
 
-    fn script(name: &str, body: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("rainbow-android-prompt-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("helper");
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+
+    /// Writing an executable and spawning processes must not overlap between test threads.
+    /// A fork in one thread copies a write descriptor another thread still holds open for its
+    /// script until the child execs; executing that script then fails with ETXTBSY, which
+    /// `ask_with` correctly reports as "could not be started". Every fixture is therefore
+    /// written, closed and executed while holding this lock.
+    static FIXTURE_LOCK: Mutex<()> = Mutex::new(());
+    static NEXT_DIR: AtomicUsize = AtomicUsize::new(0);
+
+    /// A private, unique, empty test directory that is removed afterwards.
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new(name: &str) -> TestDir {
+            Self::create_in(&std::env::temp_dir(), name, || {
+                NEXT_DIR.fetch_add(1, Ordering::SeqCst)
+            })
+        }
+
+        /// Atomically creates a new 0700 directory. Only `AlreadyExists` is retried, with a new
+        /// counter; an existing path is never adopted, so drop only removes what this created.
+        fn create_in(base: &Path, name: &str, mut next: impl FnMut() -> usize) -> TestDir {
+            loop {
+                let n = next();
+                let dir =
+                    base.join(format!("rainbow-android-prompt-{}-{n}-{name}", std::process::id()));
+                match fs::DirBuilder::new().mode(0o700).create(&dir) {
+                    Ok(()) => return TestDir(dir),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => panic!("cannot create test directory {}: {e}", dir.display()),
+                }
+            }
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Writes a helper script into its own directory and asks it, as one step under the lock.
+    fn ask_script(name: &str, body: &str, review: &str, timeout: Duration) -> Answer {
+        let dir = TestDir::new(name);
+        let _guard = FIXTURE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let path = dir.0.join("helper");
         fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-        path
+        ask_with(&path, review, timeout)
     }
 
     #[test]
     fn answers_come_from_status_and_line() {
         let t = Duration::from_secs(10);
-        let allow = script("allow", "cat >/dev/null; echo allow");
-        assert_eq!(ask_with(&allow, "{}", t), Answer::Allow);
-        let cancel = script("cancel", "cat >/dev/null; echo cancelled; exit 10");
-        assert_eq!(ask_with(&cancel, "{}", t), Answer::Cancelled);
+        assert_eq!(ask_script("allow", "cat >/dev/null; echo allow", "{}", t), Answer::Allow);
+        assert_eq!(
+            ask_script("cancel", "cat >/dev/null; echo cancelled; exit 10", "{}", t),
+            Answer::Cancelled
+        );
         // "allow" with a failing status, or a status without the line, is not an allow.
-        let liar = script("liar", "cat >/dev/null; echo allow; exit 3");
-        assert!(matches!(ask_with(&liar, "{}", t), Answer::Refused(_)));
-        let silent = script("silent", "cat >/dev/null; exit 0");
-        assert!(matches!(ask_with(&silent, "{}", t), Answer::Refused(_)));
-        let nodisplay = script("nodisplay", "echo no display >&2; exit 12");
-        assert!(matches!(ask_with(&nodisplay, "{}", t), Answer::Refused(m) if m.contains("screen")));
+        let liar = ask_script("liar", "cat >/dev/null; echo allow; exit 3", "{}", t);
+        assert!(matches!(liar, Answer::Refused(_)));
+        let silent = ask_script("silent", "cat >/dev/null; exit 0", "{}", t);
+        assert!(matches!(silent, Answer::Refused(_)));
+        let nodisplay = ask_script("nodisplay", "echo no display >&2; exit 12", "{}", t);
+        assert!(matches!(nodisplay, Answer::Refused(m) if m.contains("screen")));
         assert!(matches!(ask_with(std::path::Path::new("/nonexistent/helper"), "{}", t), Answer::Refused(_)));
     }
 
     #[test]
+    fn test_dir_never_adopts_or_removes_an_existing_path() {
+        let base = TestDir::new("existing-base");
+        let existing =
+            base.0.join(format!("rainbow-android-prompt-{}-0-x", std::process::id()));
+        fs::create_dir(&existing).unwrap();
+        let marker = existing.join("keep");
+        fs::write(&marker, "x").unwrap();
+
+        let mut counter = 0..;
+        let created = TestDir::create_in(&base.0, "x", || counter.next().unwrap());
+        assert_ne!(created.0, existing);
+        assert!(created.0.ends_with(format!("rainbow-android-prompt-{}-1-x", std::process::id())));
+        assert_eq!(fs::metadata(&created.0).unwrap().permissions().mode() & 0o777, 0o700);
+
+        drop(created);
+        assert!(marker.exists(), "a preexisting directory must survive");
+    }
+
+    #[test]
     fn the_metadata_arrives_on_standard_input_only() {
-        let out = std::env::temp_dir().join(format!("rainbow-android-prompt-stdin-{}", std::process::id()));
-        let helper = script(
-            "stdin",
-            &format!(
-                "test \"$#\" = 1 && test \"$1\" = --confirm-install || exit 5\ncat > {}\necho allow",
-                out.display()
-            ),
+        let dir = TestDir::new("stdin-out");
+        let out = dir.0.join("received");
+        let body = format!(
+            "test \"$#\" = 1 && test \"$1\" = --confirm-install || exit 5\ncat > {}\necho allow",
+            out.display()
         );
-        assert_eq!(ask_with(&helper, "{\"x\":1}", Duration::from_secs(10)), Answer::Allow);
+        let answer = ask_script("stdin", &body, "{\"x\":1}", Duration::from_secs(10));
+        assert_eq!(answer, Answer::Allow);
         assert_eq!(fs::read_to_string(&out).unwrap(), "{\"x\":1}");
-        let _ = fs::remove_file(&out);
     }
 
     #[test]
     fn no_answer_in_time_is_refused_and_the_program_is_stopped() {
-        let helper = script("slow", "cat >/dev/null; sleep 60; echo allow");
         let started = Instant::now();
-        let answer = ask_with(&helper, "{}", Duration::from_millis(300));
+        let answer = ask_script("slow", "cat >/dev/null; sleep 60; echo allow", "{}", Duration::from_millis(300));
         assert!(matches!(answer, Answer::Refused(m) if m.contains("in time")));
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    /// Regression for the intermittent "could not be started" (ETXTBSY): many threads write
+    /// and run fresh helper scripts at once, and every one must still be answered.
+    #[test]
+    fn concurrent_fixture_creation_and_spawning_never_fails_to_start() {
+        let threads: Vec<_> = (0..8)
+            .map(|t| {
+                std::thread::spawn(move || {
+                    for i in 0..25 {
+                        let name = format!("race-{t}-{i}");
+                        let answer = ask_script(&name, "cat >/dev/null; echo allow", "{}", Duration::from_secs(30));
+                        assert_eq!(answer, Answer::Allow, "{name}");
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
     }
 }
