@@ -77,7 +77,7 @@ public final class ApkBundle {
 		}
 	}
 
-	private static final String ANDROID_NS = "http://schemas.android.com/apk/res/android";
+	private static final int IS_SPLIT_REQUIRED = 0x01010591; // android.R.attr.isSplitRequired
 
 	/**
 	 * What an APK's manifest says about splits, as Android's installer reads it: the
@@ -113,25 +113,27 @@ public final class ApkBundle {
 			while ((type = parser.next()) != XmlResourceParser.END_DOCUMENT) {
 				if (type != XmlResourceParser.START_TAG)
 					continue;
+				// Attributes are told apart by name (and android:isSplitRequired also by its
+				// resource id): ATL's XML parser has no namespace lookup, and the framework has
+				// no android:split, so the bare name is unambiguous.
 				if (parser.getDepth() == 1 && "manifest".equals(parser.getName())) {
 					for (int i = 0; i < parser.getAttributeCount(); i++) {
-						String ns = parser.getAttributeNamespace(i);
 						String name = parser.getAttributeName(i);
-						if ((ns == null || ns.isEmpty()) && "split".equals(name))
+						if ("split".equals(name))
 							facts.split = parser.getAttributeValue(i);
-						else if (ANDROID_NS.equals(ns) && "splitTypes".equals(name))
+						else if ("splitTypes".equals(name))
 							addTypes(facts.types, parser.getAttributeValue(i));
-						else if (ANDROID_NS.equals(ns) && "requiredSplitTypes".equals(name))
+						else if ("requiredSplitTypes".equals(name))
 							addTypes(facts.requiredTypes, parser.getAttributeValue(i));
 					}
 				} else if (parser.getDepth() == 2 && "application".equals(parser.getName())) {
 					for (int i = 0; i < parser.getAttributeCount(); i++)
-						if (ANDROID_NS.equals(parser.getAttributeNamespace(i)) && "isSplitRequired".equals(parser.getAttributeName(i)))
+						if (parser.getAttributeNameResource(i) == IS_SPLIT_REQUIRED || "isSplitRequired".equals(parser.getAttributeName(i)))
 							facts.splitRequired = parser.getAttributeBooleanValue(i, false);
 					break;
 				}
 			}
-		} catch (Exception e) {
+		} catch (Exception | LinkageError e) {
 			throw new IOException("Cannot read the manifest of " + apk.getName() + " (it may be encrypted)");
 		} finally {
 			if (parser != null)
