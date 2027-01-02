@@ -507,3 +507,48 @@ same-API differential capture/acceptance gate (`worse=[]`). Both
 default-SDK Aurora and Droid-ify launch checks passed. Artifact
 18450085157, checksum
 `3a8febe15b97534023140f0ff3a5601fda7cbc3d4e91651b15aaa8a72e118b86`.
+
+The field-only Obsidian diagnostic (same 57446 runtime) run 53257431156,
+artifact 18450320454 (checksum
+`e9ee73626342e81ec4f33f25ae1f298af7c5eedca47b3164e182f9d4c9940eec`),
+identifies the missing public `android.view.WindowManager.LayoutParams.gravity`.
+AOSP android-15.0.0_r1 declares the public integer field with zero
+default; ATL had no field and its existing Window.setGravity was a
+no-op. Preserve the field and setter readback, leaving native toplevel
+placement to the Wayland compositor. This does not implement absolute
+window positioning. The exact nested source of the secondary CheckJNI
+pending exception is not yet isolated, so no blanket-clear workaround
+is introduced. The identical proprietary launch still needs retest.
+
+The observed Menu.setGroupDividerEnabled ABI is now exposed by ATL's
+PopupMenu and its SubMenu, preserving item identity/size. Android 15's
+public interface default is a no-op; ATL's legacy DEX toolchain uses an
+abstract declaration and corresponding concrete no-op. GTK separators
+and arbitrary third-party Menu implementations' default-method
+compatibility are not claimed.
+
+Aurora 0x0106009e was not an absent source color. The existing private
+system_surface_bright_dark was at 0x0106011e while that public ID was
+occupied by private notification_action_list_background_color. Do not
+alias IDs at Java lookup. Add the 116 existing color names with their
+official Android 15 public IDs from AOSP android-15.0.0_r1
+core/res/res/values/public-final.xml (Apache-2.0), and regenerate the
+checked-in framework-res APK and both R.color classes. Official SDK35
+build-tools archive build-tools_r35_linux.zip SHA-1
+`2cfaa0bbb2336e9ec18ed3ecea84fa2e2af607bc` (aapt v0.2-11948202):
+baseline regeneration preserved all 11,939 named resource IDs. Candidate
+preserved all 11,939 names and 2,734 previously declared public IDs
+(numerically), moved 756 previously-private colors only, zero non-color
+IDs. All 210 public system color IDs match official Android 15; all 866
+private/public color constants match compiled table. Actual AAPT dump
+of public 0x0106009e yields #FF38393F; the formerly colliding private
+notification color is now 0x01060112. Source grep found no hardcoded
+color resource IDs outside generated classes and public ID XML.
+Repeat regeneration of R classes and APK was byte-for-byte identical.
+The reproducible tool `tools/framework-color-ids.py --regenerate
+--aapt /path/to/sdk/aapt` refuses private-name loss or public/non-color ID
+movement; default check verifies packaged IDs and both R classes and
+is integrated into fixture CI. Public API probes cover actual color
+name/ID/readback, old white and private collision safety, plus gravity.
+Native package, full baseline, and paired actual app retest remain
+required before claiming this migration is qualified.

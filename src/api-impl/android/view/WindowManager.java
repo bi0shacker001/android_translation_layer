@@ -22,6 +22,7 @@ public interface WindowManager {
 		public int softInputMode;
 		public int x;
 		public int y;
+		public int gravity;
 		public int windowAnimations;
 		public int flags;
 		public float alpha;

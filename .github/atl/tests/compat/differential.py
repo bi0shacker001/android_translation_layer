@@ -73,7 +73,7 @@ def parse_portable(raw):
         if not match:
             continue
         key, status, detail = match.groups()
-        if key not in {'environment', 'parcel', 'typed_parcelable', 'job_namespaces', 'package_info_flags', 'periodic_flex', 'menu_group_divider', 'button_style', 'color_long', 'webview_loader', 'back_view_dispatcher', 'back_view_detail', 'back_registered', 'back_overlay', 'back_default', 'private_file', 'render_node_public', 'resume',
+        if key not in {'environment', 'parcel', 'typed_parcelable', 'job_namespaces', 'package_info_flags', 'periodic_flex', 'menu_group_divider', 'system_color_ids', 'window_gravity', 'button_style', 'color_long', 'webview_loader', 'back_view_dispatcher', 'back_view_detail', 'back_registered', 'back_overlay', 'back_default', 'private_file', 'render_node_public', 'resume',
                        'layout', 'input', 'clipboard'}:
             continue
         checks[key] = {'status': status, 'detail': detail[:250]}
@@ -376,7 +376,7 @@ def capture_case(mode, adb, env, fixtures, out, fixture):
                 environment = checks.get('environment', {}).get('detail', '')
                 if not ('SDK_INT=35' in environment and 'ABI=x86_64' in environment):
                     result['error'] = 'portable probe did not report the requested API/ABI'
-                if not {'parcel', 'typed_parcelable', 'job_namespaces', 'package_info_flags', 'periodic_flex', 'menu_group_divider', 'button_style', 'color_long', 'webview_loader', 'back_view_dispatcher', 'back_registered', 'private_file', 'render_node_public', 'resume', 'layout'} <= checks.keys():
+                if not {'parcel', 'typed_parcelable', 'job_namespaces', 'package_info_flags', 'periodic_flex', 'menu_group_divider', 'system_color_ids', 'window_gravity', 'button_style', 'color_long', 'webview_loader', 'back_view_dispatcher', 'back_registered', 'private_file', 'render_node_public', 'resume', 'layout'} <= checks.keys():
                     result['error'] = 'portable probe did not report all startup checks'
 
     return result

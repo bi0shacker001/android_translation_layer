@@ -162,6 +162,44 @@ public class ProbePortableActivity extends Activity {
 							&& menu.findItem(102) == second;
 				}
 			});
+		if (Build.VERSION.SDK_INT >= 34)
+			check("system_color_ids", new Check() {
+				@Override
+				public boolean run() {
+					android.content.res.Resources r = getResources();
+					int id = android.R.color.system_surface_bright_dark;
+					int old = android.R.color.white;
+					int privateId = r.getIdentifier("notification_action_list_background_color",
+							"color", "android");
+					return id == 0x0106009e && r.getIdentifier("system_surface_bright_dark",
+							"color", "android") == id
+							&& "system_surface_bright_dark".equals(r.getResourceEntryName(id))
+							&& (r.getColor(id, getTheme()) >>> 24) == 255
+							&& r.getColorStateList(id, getTheme()).getDefaultColor() == r.getColor(id, getTheme())
+							&& r.getColor(old, getTheme()) == android.graphics.Color.WHITE
+							&& (privateId == 0 || (privateId != id && "notification_action_list_background_color"
+									.equals(r.getResourceEntryName(privateId))));
+				}
+			});
+		check("window_gravity", new Check() {
+			@Override
+			public boolean run() {
+				android.view.WindowManager.LayoutParams lp = new android.view.WindowManager.LayoutParams();
+				if (lp.gravity != android.view.Gravity.NO_GRAVITY)
+					return false;
+				lp.gravity = android.view.Gravity.BOTTOM;
+				if (lp.gravity != android.view.Gravity.BOTTOM)
+					return false;
+				int old = getWindow().getAttributes().gravity;
+				int requested = android.view.Gravity.BOTTOM | android.view.Gravity.END;
+				try {
+					getWindow().setGravity(requested);
+					return getWindow().getAttributes().gravity == requested;
+				} finally {
+					getWindow().setGravity(old);
+				}
+			}
+		});
 		check("periodic_flex", new Check() {
 			@Override
 			public boolean run() {

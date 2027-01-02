@@ -209,7 +209,11 @@ public class Window {
 
 	public void setTransitionBackgroundFadeDuration(long fadeDurationMillis) {}
 
-	public void setGravity(int gravity) {}
+	public void setGravity(int gravity) {
+		// Keep the requested window gravity. Wayland toplevel positioning
+		// is compositor-controlled; do not try to place a host window.
+		params.gravity = gravity;
+	}
 
 	public void setDecorFitsSystemWindows(boolean fits) {}
 

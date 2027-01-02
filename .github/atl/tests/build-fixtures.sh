@@ -15,6 +15,7 @@ bt=$(ls -d "$sdk"/build-tools/* | sort -V | tail -1)
 platform=$(ls -d "$sdk"/platforms/android-* | grep -E '/android-[0-9]+$' | sort -V | tail -1)/android.jar
 test -f "$platform"
 echo "build-tools: $bt"; echo "platform: $platform"
+python3 "$here/../../../tools/framework-color-ids.py" --aapt "$bt/aapt"
 
 # --- atl-probe ---
 probe="$here/atl-probe"
