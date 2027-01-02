@@ -176,6 +176,12 @@ public class ProbeActivity extends Activity {
 			}
 		});
 
+		check("render_node_bounds", new Check() {
+			public String run() throws Throwable {
+				return ProbeRenderNode.check();
+			}
+		});
+
 		check("display_metrics", new Check() {
 			public String run() {
 				DisplayMetrics m = getResources().getDisplayMetrics();

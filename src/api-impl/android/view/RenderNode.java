@@ -16,6 +16,10 @@ public class RenderNode {
 	private List<RenderNode> children = new ArrayList<RenderNode>();
 	private List<Long> children_nodes = new ArrayList<Long>();
 
+	private int left = 0;
+	private int top = 0;
+	private int right = 0;
+	private int bottom = 0;
 	private float width = 0.0f;
 	private float height = 0.0f;
 	private float scaleX = 1.0f;
@@ -219,20 +223,45 @@ public class RenderNode {
 		return render_node != 0;
 	}
 
+	// Layout bounds and animated translation are independent Android properties.
+	// Updating the bounds must apply both coordinates even when the size also changed.
 	public boolean setLeftTopRightBottom(int left, int top, int right, int bottom) {
-		float old_width = width;
-		float old_height = height;
+		boolean changed = this.left != left || this.top != top || this.right != right || this.bottom != bottom;
+		this.left = left;
+		this.top = top;
+		this.right = right;
+		this.bottom = bottom;
 		width = right - left;
 		height = bottom - top;
-		return old_width != width || old_height != height || setTranslationX(left) || setTranslationY(top);
+		if (changed && transformed_node != 0) {
+			nativeUnref(transformed_node);
+			transformed_node = 0;
+		}
+		return changed;
+	}
+
+	public int getLeft() {
+		return left;
+	}
+
+	public int getTop() {
+		return top;
+	}
+
+	public int getRight() {
+		return right;
+	}
+
+	public int getBottom() {
+		return bottom;
 	}
 
 	public boolean offsetLeftAndRight(int offset) {
-		return setTranslationX(translationX + offset);
+		return setLeftTopRightBottom(left + offset, top, right + offset, bottom);
 	}
 
 	public boolean offsetTopAndBottom(int offset) {
-		return setTranslationY(translationY + offset);
+		return setLeftTopRightBottom(left, top + offset, right, bottom + offset);
 	}
 
 	public void discardDisplayList() {
@@ -287,7 +316,7 @@ public class RenderNode {
 		}
 		if (transformed_node == 0 || old_render_node != render_node) {
 			nativeUnref(transformed_node);
-			transformed_node = nativeTransform(render_node, scaleX, scaleY, translationX, translationY, rotation, pivotX, pivotY);
+			transformed_node = nativeTransform(render_node, scaleX, scaleY, left + translationX, top + translationY, rotation, pivotX, pivotY);
 			if (clipToOutline) {
 				Rect bounds = new Rect();
 				outline.getRect(bounds);
