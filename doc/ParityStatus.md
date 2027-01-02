@@ -606,3 +606,42 @@ obtain and action dispatch are still stubs, not an accessibility service
 implementation. Public portable checks exercise Activity/base/wrapper,
 application/configuration/display UI type and standard/custom action
 ID, label and equality. Exact native/stock same-fixture retest required.
+
+Exact c35f66 resource migration full baseline qualification:
+Fedora 133/140 passed, five skip, one preexisting Unity crash, one
+same-API differential capture gate failure, `worse=[]` (artifact
+18451141607 SHA-256
+`9938253e69191188acd4c6e7f3b72a5371a3ce9f5a61b826a0bffe2cc49d636d`).
+Alpine edge x86 126/132 pass, five skip, one preexisting Unity crash
+(artifact 18450744144 SHA-256
+`8ab3c1e69112f2ab4431d4b944f72624eb4813ad6f19649cf228c553184a1e14`);
+aarch64 127/133 pass, five skip, one sample no native code for arm
+(artifact 18450688357 SHA-256
+`3c0c3826bf0dc6aa5a97d307f6059546a4838192dd51322ed582f3c155f4f105`).
+Both Alpine baselines succeeded, `worse=[]`. This qualifies the resource
+migration's existing baseline but not all Android apps or later code.
+
+Final bounded runtime source 00a656fa634e12eb58b8175f36e5965d3ffae219.
+Fedora build/package 53261631743 artifact 18451568597 SHA-256
+`ef004a785ccc182f9425066e7b30deb3757b7f1c488ca76e6f1e6bb0b1fa1067`.
+Exact stock API35 x86_64 artifact 18451317238 SHA-256
+`f8c0409e2cdca00cd2ef2e2a2b46085780643d5f15d346e4c135b6e99f1e0539`
+and full native artifact 18452900555 SHA-256
+`0ea11663dd64ff073d2438fec022bcced1ff2c86c661e90d76355f8d9627bd4f`
+use identical signed portable APK
+`f3887f2d695a0816f46a68d8bf67e44261fd816d3ea5d480728bb6ed98057cc7`.
+All 23 portable public/interaction checks pass on stock and native,
+including UI context and accessibility action metadata. The full
+native suite has 133/140 passed, 5 skipped, the preexisting Unity crash
+and failing differential capture gate, `worse=[]`. Both pinned store
+APKs work at stock reference startup/input; API35 ATL remains broken:
+Aurora advanced to missing `WindowManager.getCurrentWindowMetrics()`
+then exited before initial capture; Droid-ify advanced to missing
+`AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER` and did
+not own a focused window. No app input was attempted on either.
+ART CheckJNI pending linkage exceptions cause secondary aborts in
+both cases. There is no basis to claim Android/Waydroid or app parity.
+The bounded work ends here; future work needs actual WindowMetrics and
+inset policy integration, accessibility metadata and service/action
+semantics, generic exception-boundary handling, and same-APK retests.
+No release or deployment was performed.
