@@ -358,3 +358,15 @@ A controlled Java-8 test of the actual dispatcher covered overlay
 priority, same-priority recency, self-unregister and fallback; the actual
 JobInfo flex/minimum and namespace checks passed in JVM shims, and
 updated public probe source compiled against the official API 35 jar.
+
+Bounded default-widget visual fix: Button now resolves Android's
+`buttonStyle` by default, honors the supplied style resource through
+TextView, and uses the shared native text-size implementation via a
+safe label resolver that handles both GtkBox and GtkButton. Native
+default button contents are centered. This addresses the observed
+foreground/background theme mismatch (and previous no-op text sizing)
+without any app-specific overrides. The uncustomized portable Check button
+is the visible fixture: record default style availability, screenshots,
+recognizable label, and actual callback/clipboard interaction rather
+than changing the probe's colors. Native visual retest is required.
+Droid-ify Compose tab spacing/card borders remain separate issues.

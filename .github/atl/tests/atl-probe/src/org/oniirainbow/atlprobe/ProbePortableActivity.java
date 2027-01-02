@@ -122,6 +122,14 @@ public class ProbePortableActivity extends Activity {
 			});
 		else
 			report("typed_parcelable", "SKIP", "API 33 required");
+		check("button_style", new Check() {
+			@Override
+			public boolean run() {
+				// This is an uncustomized Button: the Android default theme must supply
+				// both background and visible foreground text rather than mixing themes.
+				return input.getBackground() != null && (input.getCurrentTextColor() >>> 24) != 0;
+			}
+		});
 		check("periodic_flex", new Check() {
 			@Override
 			public boolean run() {

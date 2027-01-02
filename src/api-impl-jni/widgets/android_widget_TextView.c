@@ -9,10 +9,18 @@
 
 static GtkLabel *box_get_label(JNIEnv *env, GtkWidget *box)
 {
-	GtkWidget *label = gtk_widget_get_last_child(GTK_WIDGET(box));
-	if (!GTK_IS_LABEL(label))
-		label = gtk_widget_get_prev_sibling(label);
-	return GTK_LABEL(label);
+	/* TextView uses a box directly, Button subclasses place it inside GtkButton.
+	 * Resolve their real label before applying shared Android text styling. */
+	if (GTK_IS_BUTTON(box))
+		box = gtk_button_get_child(GTK_BUTTON(box));
+	if (!box)
+		return NULL;
+	for (GtkWidget *child = gtk_widget_get_first_child(box); child;
+	     child = gtk_widget_get_next_sibling(child)) {
+		if (GTK_IS_LABEL(child))
+			return GTK_LABEL(child);
+	}
+	return NULL;
 }
 
 JNIEXPORT jlong JNICALL Java_android_widget_TextView_native_1constructor(JNIEnv *env, jobject this, jobject context, jobject attrs)
@@ -43,7 +51,9 @@ JNIEXPORT jlong JNICALL Java_android_widget_TextView_native_1constructor(JNIEnv 
 JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setText(JNIEnv *env, jobject this, jobject charseq)
 {
 	const char *text = charseq ? (*env)->GetStringUTFChars(env, charseq, NULL) : NULL;
-	atl_safe_gtk_label_set_text(box_get_label(env, _PTR(_GET_LONG_FIELD(this, "widget"))), text ?: "");
+	GtkLabel *label = box_get_label(env, _PTR(_GET_LONG_FIELD(this, "widget")));
+	if (label)
+		atl_safe_gtk_label_set_text(label, text ?: "");
 	if (text)
 		(*env)->ReleaseStringUTFChars(env, charseq, text);
 }
@@ -75,6 +85,8 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setTextColor(JNIEnv 
 JNIEXPORT void JNICALL Java_android_widget_TextView_setTextSize(JNIEnv *env, jobject this, jfloat size)
 {
 	GtkLabel *label = box_get_label(env, _PTR(_GET_LONG_FIELD(this, "widget")));
+	if (!label)
+		return;
 	PangoAttrList *attrs;
 
 	PangoAttrList *old_attrs = gtk_label_get_attributes(label);
@@ -94,7 +106,8 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1set_1markup(JNIEnv *
 {
 	GtkLabel *label = box_get_label(env, _PTR(_GET_LONG_FIELD(this, "widget")));
 
-	gtk_label_set_use_markup(label, value);
+	if (label)
+		gtk_label_set_use_markup(label, value);
 }
 
 JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setCompoundDrawables(JNIEnv *env, jobject this, jlong widget_ptr, jlong left, jlong top, jlong right, jlong bottom)

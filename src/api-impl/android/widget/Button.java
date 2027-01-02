@@ -15,7 +15,7 @@ public class Button extends TextView {
 	}
 
 	public Button(Context context, AttributeSet attributeSet) {
-		this(context, attributeSet, 0);
+		this(context, attributeSet, android.R.attr.buttonStyle);
 	}
 
 	public Button(Context context, AttributeSet attrs, int defStyleAttr) {
@@ -25,7 +25,7 @@ public class Button extends TextView {
 	public Button(Context context, AttributeSet attrs, int defStyleAttr, int defStyleRes) {
 		super(context, attrs, defStyleAttr, defStyleRes);
 
-		TypedArray a = context.obtainStyledAttributes(attrs, com.android.internal.R.styleable.TextView, 0, 0);
+		TypedArray a = context.obtainStyledAttributes(attrs, com.android.internal.R.styleable.TextView, defStyleAttr, defStyleRes);
 		if (a.hasValue(com.android.internal.R.styleable.TextView_text)) {
 			setText(a.getText(com.android.internal.R.styleable.TextView_text));
 		}
@@ -59,8 +59,6 @@ public class Button extends TextView {
 	@Override
 	public native CharSequence getText();
 
-	@Override
-	public void setTextSize(float size) {}
 
 	@Override
 	public void setCompoundDrawables(Drawable left, Drawable top, Drawable right, Drawable bottom) {
