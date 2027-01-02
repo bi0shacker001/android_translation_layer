@@ -221,7 +221,7 @@ jobs:
   # Tracker #1007 G6: onii-atl for postmarketOS (Lilac), Alpine 3.23. Alpine runs
   # through docker on the host runner (the runner's actions cannot run inside musl on arm64).
   alpine:
-    if: inputs.android_apps_only != true && inputs.android_reference_only != true
+    if: inputs.android_apps_only != true && inputs.android_reference_only != true && inputs.differential != true
     needs: resolve
     strategy:
       fail-fast: false

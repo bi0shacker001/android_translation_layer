@@ -105,9 +105,35 @@ without rebuilding the native matrix. Pair results across runs only after
 verifying identical APK hashes and unchanged ATL runtime source; record each
 run and source revision separately.
 
-Keep public CI limited to redistributable or independently fetched open-source
-fixtures. Other app binaries that users are authorized to run can be tested
-privately in isolated runtimes with synthetic data, including proprietary
-applications; do not upload those binaries or private logs to public CI, use
-real user credentials, bypass app integrity checks, or inspect proprietary app
-internals. Compare observable platform behavior.
+The first completed Android reference
+([run 53244849224](https://github.com/bi0shacker001/android_translation_layer/actions/runs/53244849224),
+artifact `18443279644`, SHA-256
+`b64981dd899996465bbfb01d103e0613ecb4a4201fc16628882c8f5f61e92f20`)
+booted API 35 x86_64, with both store APK digests verified. Aurora's screenshot
+shows the Welcome heading and six separate rows; Droid-ify's screenshot shows
+the Android notification permission prompt. Both remained alive and recorded
+no matching exception/stack lines. The first run did not click either target
+because full-screen OCR could not uniquely read them. Subsequent capture uses
+the Android accessibility hierarchy when available, and a bounded OCR crop
+for the small Aurora Next label, and declines the notification prompt in the
+synthetic profile before testing app navigation.
+
+The synthetic portable probe activity uses only public Android API for
+RenderNode layout/recording, parcel round-trip, private files, view layout,
+lifecycle, actual input callback and clipboard. It additionally logs the API
+and ABI inside the process. Pair a generated probe APK only within the same
+fixture artifact: build-fixtures.sh generates a temporary signing key, so its
+digest is not reproducible across independent fixture builds. The next
+differential dispatch runs native Fedora and the Android reference, without
+unrelated Alpine rebuilds; the regular native qualification still includes
+Alpine. Portable probe results are observations, including genuine API
+failures, not a claim of parity until both sides run.
+
+Public evidence must be redistributable. Other app binaries that users are
+authorized to run can be tested in isolated runtimes with synthetic data,
+including proprietary applications. A hosted ephemeral runner is an option
+only where the official download and terms permit the test, keeping the APK,
+screenshots and raw logs on that runner and emitting only generic redacted
+platform metrics; otherwise use a private runner. Do not use real user
+credentials, bypass app integrity checks, or inspect proprietary app internals.
+Compare observable platform behavior.

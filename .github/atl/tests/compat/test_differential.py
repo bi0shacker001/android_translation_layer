@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import unittest
-from differential import parse_ocr, redact_trace
+from differential import parse_ocr, redact_trace, parse_portable, parse_android_label
 
 HEADER = 'left\ttop\twidth\theight\tconf\ttext\n'
 
@@ -23,6 +23,24 @@ class DifferentialTest(unittest.TestCase):
         self.assertIn('Widget.render', output)
         for secret in ('normal app record', 'example.com', 'secret', 'a@b.example', 'privatevalue'):
             self.assertNotIn(secret, output)
+
+    def test_accessibility_label_requires_intended_package_and_unique_bounds(self):
+        xml = ('<hierarchy><node package="com.aurora.store" text="Next" enabled="true" '
+               'bounds="[10,20][50,60]"/><node package="other" text="Next" enabled="true" '
+               'bounds="[60,70][80,90]"/></hierarchy>')
+        self.assertEqual(parse_android_label(xml, 'Next', {'com.aurora.store'}), (30, 40))
+        self.assertIsNone(parse_android_label(xml, 'Next', {'com.aurora.store', 'other'}))
+        self.assertIsNone(parse_android_label(xml, 'Next', {'wrong'}))
+        self.assertIsNone(parse_android_label(xml, 'Next', {'com.android.permissioncontroller'}))
+
+    def test_portable_observations_limit_keys(self):
+        raw = ('I/ATLPORTABLE(1): environment INFO SDK_INT=35 ABI=x86_64\n'
+               'I ATLPORTABLE: render_node_public FAIL java.lang.NoClassDefFoundError\n'
+               'I ATLPORTABLE: untrusted INFO arbitrary\n')
+        checks = parse_portable(raw)
+        self.assertEqual(checks['environment']['detail'], 'SDK_INT=35 ABI=x86_64')
+        self.assertEqual(checks['render_node_public']['status'], 'FAIL')
+        self.assertNotIn('untrusted', checks)
 
 if __name__ == '__main__':
     unittest.main()

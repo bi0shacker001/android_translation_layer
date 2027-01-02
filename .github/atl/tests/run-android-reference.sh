@@ -50,10 +50,10 @@ timeout 240 bash -c 'until [ "$(adb -s "$1" shell getprop sys.boot_completed | t
 stage=booted
 adb -s "$serial" shell getprop ro.build.version.sdk > "$out/reference-api.txt"
 adb -s "$serial" shell getprop ro.product.cpu.abi > "$out/reference-abi.txt"
-adb -s "$serial" shell wm size 800x1280
+adb -s "$serial" shell wm size 1280x800
 adb -s "$serial" shell wm density 160
 adb -s "$serial" shell settings put system accelerometer_rotation 0
-adb -s "$serial" shell settings put system user_rotation 1
+adb -s "$serial" shell settings put system user_rotation 0
 adb -s "$serial" shell cmd uimode night no
 adb -s "$serial" shell input keyevent 82
 stage=app_capture

@@ -13,6 +13,7 @@ import signal
 import subprocess
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 
 API = 35
 CASES = {
@@ -20,6 +21,7 @@ CASES = {
         'fd9c75d90d0f4a7c132b9b4a5a2cf1992a45e03b8d8ff988b7dcfbc0db2c4d11'),
     'com.looker.droidify_790.apk': ('com.looker.droidify', 'Updates',
         'fb9a3df69ec91ca05890778c5b9dadf0f35198d781732416e37cd9a4308030a7'),
+    'atl-probe.apk': ('org.oniirainbow.atlprobe', 'Check', None),
 }
 
 
@@ -62,6 +64,20 @@ def redact_trace(raw):
     return '\n'.join(lines) + ('\n' if lines else '')
 
 
+def parse_portable(raw):
+    checks = {}
+    for line in raw.splitlines():
+        match = re.search(r'ATLPORTABLE[^:]*:\s*([a-z_]+) (PASS|FAIL|SKIP|INFO) (.*)', line)
+        if not match:
+            continue
+        key, status, detail = match.groups()
+        if key not in {'environment', 'parcel', 'private_file', 'render_node_public', 'resume',
+                       'layout', 'input', 'clipboard'}:
+            continue
+        checks[key] = {'status': status, 'detail': detail[:250]}
+    return checks
+
+
 def capture(path, mode, adb, env):
     if mode == 'android':
         path.write_bytes(run(adb + ['exec-out', 'screencap', '-p']).stdout)
@@ -76,6 +92,56 @@ def capture(path, mode, adb, env):
             raise RuntimeError('blank capture')
     tsv = text(['tesseract', str(path), 'stdout', '--psm', '11', 'tsv'])
     return size, tsv
+
+
+def android_ui(adb):
+    path = '/sdcard/atl-differential-ui.xml'
+    try:
+        run(adb + ['shell', 'uiautomator', 'dump', path], timeout=30)
+        return text(adb + ['exec-out', 'cat', path])
+    finally:
+        run(adb + ['shell', 'rm', '-f', path], check=False)
+
+
+def parse_android_label(xml, label, packages):
+    """Find one enabled visible accessibility node in the intended package."""
+    def normalize(value):
+        return value.replace('’', "'").strip().casefold()
+    matches = set()
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError:
+        return None
+    for node in root.iter('node'):
+        if node.get('package') not in packages or node.get('enabled') != 'true':
+            continue
+        if normalize(node.get('text', '')) != normalize(label) and normalize(node.get('content-desc', '')) != normalize(label):
+            continue
+        bounds = re.fullmatch(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', node.get('bounds', ''))
+        if bounds:
+            x, y, r, b = map(int, bounds.groups())
+            if r > x and b > y:
+                matches.add(((x + r) // 2, (y + b) // 2))
+    return next(iter(matches)) if len(matches) == 1 else None
+
+
+def locate_next_crop(path, label, temp):
+    """The pinned Aurora onboarding has a bottom-right Next control.
+    The earlier 25 s captures demonstrated that full-screen OCR misses the
+    small label; search its region enlarged, but click only the recognized word.
+    """
+    from PIL import Image
+    with Image.open(path) as image:
+        w, h = image.size
+        bounds = (int(w * .79), int(h * .93), int(w * .94), int(h * .975))
+        crop = image.convert('L').crop(bounds)
+        scale = 5
+        target = temp / 'next-crop.png'
+        crop.resize((crop.width * scale, crop.height * scale)).save(target)
+    point = parse_ocr(text(['tesseract', str(target), 'stdout', '--psm', '11', 'tsv']), label)
+    if point is None:
+        return None
+    return (bounds[0] + point[0] // scale, bounds[1] + point[1] // scale)
 
 
 def atl_click(point, env):
@@ -102,14 +168,16 @@ def capture_case(mode, adb, env, fixtures, out, fixture):
     name = fixture['file']
     package, action, digest = CASES[name]
     apk = fixtures / name
-    if hashlib.sha256(apk.read_bytes()).hexdigest() != digest or fixture.get('package') != package:
+    actual_digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+    if (digest is not None and actual_digest != digest) or fixture.get('package') != package:
         raise RuntimeError('fixture digest or manifest package mismatch')
+    portable = name == 'atl-probe.apk'
     if fixture.get('abis') and 'x86_64' not in fixture['abis']:
         raise RuntimeError('fixture does not support x86_64')
-    activity = fixture.get('activity')
+    activity = 'org.oniirainbow.atlprobe.ProbePortableActivity' if portable else fixture.get('activity')
     if not activity or not re.fullmatch(r'[\w.$]+', activity):
         raise RuntimeError('invalid manifest activity')
-    result = dict(file=name, package=package, sha256=digest, abi='x86_64', api=API,
+    result = dict(file=name, package=package, sha256=actual_digest, abi='x86_64', api=API,
                   mode=mode, activity=activity, action=action, input='not attempted')
     p = None
     with tempfile.TemporaryDirectory(prefix='atl-differential-') as temp:
@@ -143,9 +211,34 @@ def capture_case(mode, adb, env, fixtures, out, fixture):
             elif not atl_window(p.pid, local_env):
                 raise RuntimeError('ATL app does not own the focused window')
 
+            ui = None
+            if mode == 'android':
+                try:
+                    ui = android_ui(adb)
+                    permission = parse_android_label(ui, "Don't allow", {
+                        'com.android.permissioncontroller', 'com.google.android.permissioncontroller'})
+                    if permission is not None:
+                        capture(out / (package + '-permission.png'), mode, adb, local_env)
+                        # Denial is the chosen synthetic-profile policy, not consent to a real account.
+                        run(adb + ['shell', 'input', 'tap', str(permission[0]), str(permission[1])])
+                        result['notification_permission'] = 'declined in synthetic profile'
+                        time.sleep(12)
+                        ui = android_ui(adb)
+                except (RuntimeError, OSError, subprocess.SubprocessError):
+                    ui = None
             before = out / (package + '-before.png')
             result['before_size'], ocr = capture(before, mode, adb, local_env)
-            point = parse_ocr(ocr, action)
+            point = parse_android_label(ui, action, {package}) if ui else None
+            if point is not None:
+                result['input_method'] = 'Android accessibility hierarchy'
+            else:
+                point = parse_ocr(ocr, action)
+                if point is not None:
+                    result['input_method'] = 'full image OCR'
+                elif package == 'com.aurora.store':
+                    point = locate_next_crop(before, action, temp)
+                    if point is not None:
+                        result['input_method'] = 'enlarged Next region OCR'
             if point is None:
                 result['input'] = 'label absent or ambiguous; not clicked'
             else:
@@ -183,6 +276,15 @@ def capture_case(mode, adb, env, fixtures, out, fixture):
                         p.wait(5)
                 raw = trace.read_bytes().decode('utf-8', errors='replace') if trace.exists() else ''
             (out / (package + '-trace.txt')).write_text(redact_trace(raw))
+            if portable:
+                checks = parse_portable(raw)
+                result['portable_checks'] = checks
+                environment = checks.get('environment', {}).get('detail', '')
+                if not ('SDK_INT=35' in environment and 'ABI=x86_64' in environment):
+                    result['error'] = 'portable probe did not report the requested API/ABI'
+                if not {'parcel', 'private_file', 'render_node_public', 'resume', 'layout'} <= checks.keys():
+                    result['error'] = 'portable probe did not report all startup checks'
+
     return result
 
 
