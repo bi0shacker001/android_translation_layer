@@ -349,10 +349,14 @@ public class RenderNode {
 		this.height = height;
 		children.clear();
 		children_nodes.clear();
-		return new android.graphics.RecordingCanvas(nativeCreateSnapshot(), width, height, (canvas, node) -> {
-			long stub_node = nativeAddStubNode(canvas.snapshot);
-			children.add(node);
-			children_nodes.add(stub_node);
+		return new android.graphics.RecordingCanvas(nativeCreateSnapshot(), width, height,
+		        new android.graphics.RecordingCanvas.ChildRecorder() {
+			@Override
+			public void add(android.graphics.RecordingCanvas canvas, RenderNode node) {
+				long stub_node = nativeAddStubNode(canvas.snapshot);
+				children.add(node);
+				children_nodes.add(stub_node);
+			}
 		});
 	}
 

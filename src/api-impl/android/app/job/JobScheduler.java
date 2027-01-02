@@ -41,14 +41,24 @@ public class JobScheduler {
 	private Map<String, Map<Integer, JobInfo>> namespaces() {
 		ATLLoadedApp app = context.get_atl_loaded_app();
 		synchronized (jobsByApp) {
-			return jobsByApp.computeIfAbsent(app, key -> new HashMap<>());
+			Map<String, Map<Integer, JobInfo>> all = jobsByApp.get(app);
+			if (all == null) {
+				all = new HashMap<>();
+				jobsByApp.put(app, all);
+			}
+			return all;
 		}
 	}
 
 	private Map<Integer, JobInfo> pendingJobs() {
 		Map<String, Map<Integer, JobInfo>> all = namespaces();
 		synchronized (all) {
-			return all.computeIfAbsent(namespace, key -> Collections.synchronizedMap(new HashMap<>()));
+			Map<Integer, JobInfo> jobs = all.get(namespace);
+			if (jobs == null) {
+				jobs = Collections.synchronizedMap(new HashMap<Integer, JobInfo>());
+				all.put(namespace, jobs);
+			}
+			return jobs;
 		}
 	}
 
@@ -61,7 +71,11 @@ public class JobScheduler {
 	}
 
 	void complete(JobInfo job) {
-		pendingJobs().remove(job.getId(), job);
+		Map<Integer, JobInfo> jobs = pendingJobs();
+		synchronized (jobs) {
+			if (jobs.get(job.getId()) == job)
+				jobs.remove(job.getId());
+		}
 	}
 
 	public Map<String, List<JobInfo>> getPendingJobsInAllNamespaces() {

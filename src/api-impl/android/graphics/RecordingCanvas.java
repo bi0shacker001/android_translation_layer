@@ -6,17 +6,21 @@
 package android.graphics;
 
 import android.atl.GskCanvas;
-import java.util.function.BiConsumer;
 
 /** A hardware-accelerated canvas recording to a real GSK snapshot. */
 public final class RecordingCanvas extends GskCanvas {
 	private final int width;
 	private final int height;
-	private final BiConsumer<RecordingCanvas, android.view.RenderNode> addChild;
+	/** ATL child recording callback. @hide */
+	public interface ChildRecorder {
+		void add(RecordingCanvas canvas, android.view.RenderNode node);
+	}
+
+	private final ChildRecorder addChild;
 
 	/** ATL display-list recording bridge. @hide */
 	public RecordingCanvas(long snapshot, int width, int height,
-	                       BiConsumer<RecordingCanvas, android.view.RenderNode> addChild) {
+	                       ChildRecorder addChild) {
 		super(snapshot);
 		this.width = width;
 		this.height = height;
@@ -36,6 +40,6 @@ public final class RecordingCanvas extends GskCanvas {
 
 	@Override
 	public void drawRenderNode(android.view.RenderNode node) {
-		addChild.accept(this, node);
+		addChild.add(this, node);
 	}
 }
