@@ -137,3 +137,24 @@ screenshots and raw logs on that runner and emitting only generic redacted
 platform metrics; otherwise use a private runner. Do not use real user
 credentials, bypass app integrity checks, or inspect proprietary app internals.
 Compare observable platform behavior.
+
+
+### Optional proprietary local startup
+
+Obsidian's [license overview](https://obsidian.md/license) allows free use
+without an account; its [official Android download](https://obsidian.md/download)
+links to the publisher's Obsidian 1.16.2 APK. The exact
+[publisher release](https://github.com/obsidianmd/obsidian-releases/releases/tag/v1.16.2)
+lists SHA-256 `aaf65feb8b1b2dc0f7766c24b9e8490a8e45acb654be3b4943b34f83314b534c`.
+With `differential=true` and `proprietary_smoke=true` each ephemeral runner
+independently downloads that official binary into a fresh temporary directory
+and verifies the digest. Android also verifies the APK signature and public
+package identity before installing; ATL requests its normal certificate
+validation on launch. No proprietary APK is added to the fixture archive.
+Only `proprietary-metrics.json` is retained, with generic alive/nonblank,
+recognized local setup control, input and failure-category metrics. The
+APK, screenshots, OCR/accessibility data, and raw logs never enter public
+artifacts. No real vault, credential, account, sync, remote session or
+service action is used. A recognized local vault setup control may be
+clicked to observe navigation only; no permissions are granted and no vault
+is configured. Failure observations are not release qualification.

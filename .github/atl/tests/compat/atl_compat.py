@@ -959,10 +959,17 @@ def main():
                                       '--out', str(Path(a.out) / 'differential')], env=run.env, timeout=240)
             run.row('differential.capture', 'pass' if capture.returncode == 0 else 'fail',
                     'Same-API paired evidence collected; manual visual acceptance still required')
+            if os.environ.get('ATL_PROPRIETARY_SMOKE') == 'true':
+                proprietary = subprocess.run([sys.executable, str(Path(__file__).with_name('proprietary_smoke.py')),
+                                             '--mode', 'atl', '--out', str(Path(a.out) / 'differential' / 'proprietary-metrics.json')],
+                                             env=run.env, timeout=150)
+                run.row('differential.proprietary_metrics', 'pass' if proprietary.returncode == 0 else 'fail',
+                        'Generic platform observations retained; this is not an app-compatibility pass')
+
     finally:
         run.sway.terminate()
     result = run.finish()
-    if any(row['id'] == 'differential.capture' and row['status'] != 'pass' for row in run.rows):
+    if any(row['id'] in {'differential.capture', 'differential.proprietary_metrics'} and row['status'] != 'pass' for row in run.rows):
         result = 1
     sys.exit(result)
 

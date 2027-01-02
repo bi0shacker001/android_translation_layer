@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Opt-in local-use smoke for one first-party proprietary APK in ephemeral CI.
+Only the generic metrics JSON is retained. No app binaries, screenshots,
+accessibility text, app logs, or proprietary source/bytecode are published.
+"""
+import argparse
+from collections import Counter
+import csv
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import tempfile
+import time
+import urllib.request
+
+from differential import API, android_pid, android_ui, atl_click, atl_window, capture, parse_android_label, run, text
+
+PACKAGE = 'md.obsidian'
+APK_URL = 'https://github.com/obsidianmd/obsidian-releases/releases/download/v1.16.2/Obsidian-1.16.2.apk'
+APK_SHA256 = 'aaf65feb8b1b2dc0f7766c24b9e8490a8e45acb654be3b4943b34f83314b534c'
+APK_MAX_BYTES = 32 * 1024 * 1024
+LOCAL_ACTIONS = ('Create new vault', 'Create a vault', 'Create vault')
+
+
+def download(path):
+    digest = hashlib.sha256()
+    total = 0
+    with urllib.request.urlopen(APK_URL, timeout=30) as src, path.open('wb') as out:
+        while True:
+            chunk = src.read(128 * 1024)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > APK_MAX_BYTES:
+                raise RuntimeError('download-size')
+            digest.update(chunk)
+            out.write(chunk)
+    if digest.hexdigest() != APK_SHA256:
+        raise RuntimeError('download-digest')
+
+
+def classify(raw):
+    """Retain only generic failure category counts, never original log lines."""
+    groups = {
+        'missing_class': r'NoClassDefFoundError|ClassNotFoundException',
+        'missing_method': r'NoSuchMethodError|NoSuchMethodException',
+        'link_error': r'UnsatisfiedLinkError|dlopen.*failed',
+        'unsupported_operation': r'UnsupportedOperationException|not implemented',
+        'webview_error': r'WebView.*(?:exception|failed|error)|WebViewFactory',
+        'native_crash': r'Fatal signal|backtrace:',
+        'java_exception': r'FATAL EXCEPTION|ExceptionInInitializerError',
+    }
+    return dict(Counter({key: sum(bool(re.search(pattern, row, re.I)) for row in raw.splitlines())
+                         for key, pattern in groups.items()}))
+
+
+def phrase_point(tsv, phrase):
+    """Locate a unique recognized consecutive phrase, not arbitrary coordinates."""
+    lines = {}
+    for row in csv.DictReader(io.StringIO(tsv), delimiter='\t'):
+        if not row.get('text', '').strip():
+            continue
+        try:
+            x, y, w, h = (int(row[k]) for k in ('left', 'top', 'width', 'height'))
+            confidence = float(row['conf'])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if confidence < 55 or x < 0 or y < 0 or w <= 0 or h <= 0:
+            continue
+        key = tuple(row.get(k) for k in ('page_num', 'block_num', 'par_num', 'line_num'))
+        lines.setdefault(key, []).append((row['text'].casefold(), x, y, w, h))
+    matches = set()
+    wanted = phrase.casefold().split()
+    for words in lines.values():
+        for i in range(len(words) - len(wanted) + 1):
+            selected = words[i:i + len(wanted)]
+            if [word[0] for word in selected] != wanted:
+                continue
+            left = min(w[1] for w in selected)
+            top = min(w[2] for w in selected)
+            right = max(w[1] + w[3] for w in selected)
+            bottom = max(w[2] + w[4] for w in selected)
+            matches.add(((left + right) // 2, (top + bottom) // 2))
+    return next(iter(matches)) if len(matches) == 1 else None
+
+
+def local_action(ocr, adb, mode):
+    xml = None
+    if mode == 'android':
+        try:
+            xml = android_ui(adb)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    matches = set()
+    for phrase in LOCAL_ACTIONS:
+        point = parse_android_label(xml, phrase, {PACKAGE}) if xml else None
+        if point is None:
+            point = phrase_point(ocr, phrase)
+        if point is not None:
+            matches.add(point)
+    return next(iter(matches)) if len(matches) == 1 else None
+
+
+def signed_android_apk(apk):
+    sdk = Path(os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT') or '/nonexistent')
+    tools = sorted(sdk.glob('build-tools/*/apksigner'), key=lambda p: p.parent.name)
+    if not tools:
+        return False
+    tool = tools[-1]
+    result = run([str(tool), 'verify', str(apk)], check=False, timeout=60)
+    if result.returncode != 0:
+        return False
+    # Only public package manifest metadata; do not analyze APK bytecode.
+    badging = text([str(tool.with_name('aapt2')), 'dump', 'badging', str(apk)], timeout=60)
+    manifest = re.search(r"^package: name='([^']+)'", badging, re.M)
+    return manifest is not None and manifest.group(1) == PACKAGE
+
+
+def smoke(mode, serial):
+    metrics = dict(app=PACKAGE, version='1.16.2', sha256=APK_SHA256, mode=mode, api=API,
+                   abi='x86_64', binary_verified=False, local_control_recognized=False, input_sent=False)
+    adb = ['adb', '-s', serial] if serial else []
+    stage = 'download'
+    raw = ''
+    with tempfile.TemporaryDirectory(prefix='atl-proprietary-') as directory:
+        temp = Path(directory)
+        apk = temp / 'app.apk'
+        log = temp / 'atl.log'
+        p = None
+        pid = []
+        installed = False
+        env = dict(os.environ, ANDROID_APP_DATA_DIR=str(temp / 'data') + '/', ATL_VALIDATE_CERTS='1')
+        (temp / 'data').mkdir()
+        try:
+            download(apk)
+            metrics['binary_verified'] = True
+            if mode == 'android':
+                stage = 'signature'
+                metrics['signature_verified'] = signed_android_apk(apk)
+                if not metrics['signature_verified']:
+                    raise RuntimeError('signature validation')
+                stage = 'install'
+                run(adb + ['install', str(apk)], timeout=120)
+                installed = True
+                run(adb + ['shell', 'pm', 'clear', PACKAGE])
+                run(adb + ['logcat', '-c'])
+                # Local launcher only; no service navigation or account action.
+                stage = 'launch'
+                launched = text(adb + ['shell', 'am', 'start', '-W', '-a',
+                                       'android.intent.action.MAIN', '-c',
+                                       'android.intent.category.LAUNCHER', '-p', PACKAGE])
+                if 'Status: ok' not in launched or 'Error' in launched:
+                    raise RuntimeError('launcher did not start')
+                pid = android_pid(adb, PACKAGE)
+            else:
+                metrics['signature_validation_requested'] = True
+                stage = 'launch'
+                with log.open('wb') as stream:
+                    p = subprocess.Popen(['android-translation-layer', str(apk), '--sdk-int', str(API)],
+                                         env=env, stdout=stream, stderr=subprocess.STDOUT,
+                                         start_new_session=True)
+            time.sleep(25)
+            if mode == 'android':
+                metrics['alive'] = bool(android_pid(adb, PACKAGE))
+                state = text(adb + ['shell', 'dumpsys', 'window'], check=False)
+                focused = metrics['alive'] and any(PACKAGE in line for line in state.splitlines()
+                    if 'mCurrentFocus=' in line or 'mFocusedApp=' in line)
+            else:
+                metrics['alive'] = p.poll() is None
+                focused = metrics['alive'] and atl_window(p.pid, env)
+            metrics['window_observed'] = focused
+            if not focused:
+                raise RuntimeError('app not visible')
+            stage = 'capture'
+            before = temp / 'before.png'
+            dimensions, ocr = capture(before, mode, adb, env)
+            metrics['nonblank'] = True
+            metrics['dimensions'] = dimensions
+            point = local_action(ocr, adb, mode)
+            metrics['local_control_recognized'] = point is not None
+            if point is not None:
+                stage = 'local_input'
+                if mode == 'android':
+                    run(adb + ['shell', 'input', 'tap', str(point[0]), str(point[1])])
+                else:
+                    atl_click(point, env)
+                metrics['input_sent'] = True
+                time.sleep(5)
+                after = temp / 'after.png'
+                capture(after, mode, adb, env)
+                from PIL import Image, ImageChops
+                with Image.open(before) as a, Image.open(after) as b:
+                    metrics['changed_pixels'] = a.size != b.size or ImageChops.difference(
+                        a.convert('RGB'), b.convert('RGB')).getbbox() is not None
+            metrics['alive_after_input'] = bool(android_pid(adb, PACKAGE)) if mode == 'android' else p.poll() is None
+            stage = 'done'
+        except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+            # Deliberately do not include exception messages, which can expose app data.
+            metrics['failed_stage'] = stage
+        finally:
+            if mode == 'android':
+                if pid and pid[0].isdigit():
+                    raw = text(adb + ['logcat', '-d', '--pid=' + pid[0]], check=False, timeout=30)
+                elif installed:
+                    raw = text(adb + ['logcat', '-d', '-b', 'crash'], check=False, timeout=30)
+                if installed:
+                    run(adb + ['uninstall', PACKAGE], check=False)
+            else:
+                if p is not None and p.poll() is None:
+                    os.killpg(p.pid, signal.SIGTERM)
+                    try:
+                        p.wait(5)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(p.pid, signal.SIGKILL)
+                        p.wait(5)
+                if log.exists():
+                    raw = log.read_text(errors='replace')
+            metrics['failure_categories'] = classify(raw)
+    return metrics
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--mode', choices=('android', 'atl'), required=True)
+    ap.add_argument('--serial')
+    ap.add_argument('--out', type=Path, required=True)
+    args = ap.parse_args()
+    if os.environ.get('GITHUB_ACTIONS') != 'true':
+        ap.error('proprietary smoke is limited to ephemeral hosted CI')
+    if args.mode == 'android':
+        if not re.fullmatch(r'emulator-\d+', args.serial or ''):
+            ap.error('expected explicitly selected disposable emulator')
+        adb = ['adb', '-s', args.serial]
+        if text(adb + ['shell', 'getprop', 'ro.build.version.sdk']).strip() != str(API):
+            ap.error('unexpected API')
+        if text(adb + ['shell', 'getprop', 'ro.product.cpu.abi']).strip() != 'x86_64':
+            ap.error('unexpected ABI')
+    elif not os.environ.get('SWAYSOCK'):
+        ap.error('expected isolated native compositor')
+    metrics = smoke(args.mode, args.serial)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(metrics, indent=2) + '\n')
+    print(json.dumps(metrics, indent=2))
+    # An app failure is useful differential evidence, not a qualification pass.
+    return int(not metrics['binary_verified'])
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

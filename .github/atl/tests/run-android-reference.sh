@@ -57,5 +57,14 @@ adb -s "$serial" shell settings put system user_rotation 0
 adb -s "$serial" shell cmd uimode night no
 adb -s "$serial" shell input keyevent 82
 stage=app_capture
-python3 "$here/compat/differential.py" --mode android --serial "$serial" --fixtures "$fixtures" --out "$out"
+capture_rc=0
+python3 "$here/compat/differential.py" --mode android --serial "$serial" --fixtures "$fixtures" --out "$out" || capture_rc=$?
+if [ "${ATL_PROPRIETARY_SMOKE:-}" = true ]; then
+  stage=proprietary_capture
+  python3 "$here/compat/proprietary_smoke.py" --mode android --serial "$serial" --out "$out/proprietary-metrics.json" || capture_rc=1
+fi
+if [ "$capture_rc" != 0 ]; then
+  stage=app_capture_failed
+  exit "$capture_rc"
+fi
 stage=done

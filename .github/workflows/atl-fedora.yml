@@ -21,6 +21,11 @@ on:
         required: false
         type: boolean
         default: false
+      proprietary_smoke:
+        description: Also test first-party Obsidian local startup; retain generic metrics only
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -177,6 +182,7 @@ jobs:
       - name: Headless compatibility check
         env:
           ATL_DIFFERENTIAL: ${{ inputs.differential }}
+          ATL_PROPRIETARY_SMOKE: ${{ inputs.proprietary_smoke }}
         run: bash .github/atl/tests/run-fedora.sh "$PWD/rpm" "$PWD/fixtures" "$PWD/evidence"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
@@ -208,8 +214,10 @@ jobs:
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
       - name: Capture reference Android app behavior
+        env:
+          ATL_PROPRIETARY_SMOKE: ${{ inputs.proprietary_smoke }}
         run: |
-          python3 -m unittest discover -s .github/atl/tests/compat -p 'test_differential.py'
+          python3 -m unittest discover -s .github/atl/tests/compat -p 'test_*.py'
           bash .github/atl/tests/run-android-reference.sh "$PWD/fixtures" "$PWD/android-evidence"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
