@@ -65,6 +65,7 @@ def platform_symbols(raw):
     result = set()
     for pattern in (
         r"No (?:static|virtual|direct|interface) method ([\w$<>]+)\([^\n]*? in class L((?:android|java|javax)/[\w/$]+);",
+        r"No (?:static |instance )?field ([\w$]+) of type [^\n]*? in class L((?:android|java|javax)/[\w/$]+);",
         r"Failed resolution of: L((?:android|java|javax)/[\w/$]+);",
     ):
         for match in re.finditer(pattern, raw):

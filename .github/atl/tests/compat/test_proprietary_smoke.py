@@ -24,9 +24,11 @@ class ProprietarySmokeTest(unittest.TestCase):
     def test_platform_symbols(self):
         raw = ('NoSuchMethodError: No virtual method measure(I)V in class Landroid/view/View;\n'
                'No static method foo()V in class Lsecret/private/App;\n'
+               'No static field FLAG of type I in class Landroid/view/View; secret=ignored\n'
+               'No instance field secret of type I in class Lprivate/App;\n'
                'Failed resolution of: Ljava/util/Example;\n'
                'Failed resolution of: Lsecret/private/App;\n')
-        self.assertEqual(platform_symbols(raw), ['android.view.View#measure', 'java.util.Example'])
+        self.assertEqual(platform_symbols(raw), ['android.view.View#FLAG', 'android.view.View#measure', 'java.util.Example'])
 
     def test_platform_crash_only_owned_symbols(self):
         raw = (
