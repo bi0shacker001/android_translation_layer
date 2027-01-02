@@ -99,6 +99,12 @@ reject local or unspecified Android devices, verify input fixture hashes and
 use disposable CI data. The first paired run must be inspected before adding
 claims to the inventory or declaring an app supported.
 
+If the AVD setup fails, its evidence includes the setup stage and exit status.
+Use `android_reference_only=true` to retry the reference and fixture jobs
+without rebuilding the native matrix. Pair results across runs only after
+verifying identical APK hashes and unchanged ATL runtime source; record each
+run and source revision separately.
+
 Keep public CI limited to redistributable or independently fetched open-source
 fixtures. Other app binaries that users are authorized to run can be tested
 privately in isolated runtimes with synthetic data, including proprietary

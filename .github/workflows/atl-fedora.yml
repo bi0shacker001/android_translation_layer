@@ -16,6 +16,11 @@ on:
         required: false
         type: boolean
         default: false
+      android_reference_only:
+        description: Retry just the isolated Android reference and fixture jobs
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -100,7 +105,7 @@ jobs:
           path: ${{ runner.temp }}/android-apps-ui/*.png
 
   fedora45:
-    if: inputs.android_apps_only != true
+    if: inputs.android_apps_only != true && inputs.android_reference_only != true
     needs: resolve
     runs-on: ubuntu-24.04
     container: fedora:45
@@ -181,7 +186,7 @@ jobs:
           retention-days: 90
 
   android-reference:
-    if: inputs.android_apps_only != true && inputs.differential == true
+    if: inputs.android_apps_only != true && (inputs.differential == true || inputs.android_reference_only == true)
     needs: [resolve, fixtures]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -196,6 +201,8 @@ jobs:
           path: fixtures
       - name: Prepare isolated AVD and screenshot tooling
         run: |
+          mkdir -p android-evidence
+          printf "stage=runner_preparation\n" > android-evidence/setup-status.txt
           sudo apt-get update
           sudo apt-get install -y tesseract-ocr python3-pil
           test -c /dev/kvm
@@ -214,7 +221,7 @@ jobs:
   # Tracker #1007 G6: onii-atl for postmarketOS (Lilac), Alpine 3.23. Alpine runs
   # through docker on the host runner (the runner's actions cannot run inside musl on arm64).
   alpine:
-    if: inputs.android_apps_only != true
+    if: inputs.android_apps_only != true && inputs.android_reference_only != true
     needs: resolve
     strategy:
       fail-fast: false
