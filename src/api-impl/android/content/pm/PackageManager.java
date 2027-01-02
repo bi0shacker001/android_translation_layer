@@ -58,20 +58,27 @@ public class PackageManager {
 
 	private final static String TAG = "PackageManager";
 
-	/** API 33 typed flags, preserving the Android long value (AOSP android-15.0.0_r1). */
-	public static final class PackageInfoFlags {
-		private final long value;
+	/** The Android shared long bitmask base class (AOSP android-15.0.0_r1). @hide */
+	public static class Flags {
+		final long mValue;
 
+		protected Flags(long value) {
+			mValue = value;
+		}
+
+		public long getValue() {
+			return mValue;
+		}
+	}
+
+	/** API 33 typed flags, preserving the Android long value. */
+	public static final class PackageInfoFlags extends Flags {
 		private PackageInfoFlags(long value) {
-			this.value = value;
+			super(value);
 		}
 
 		public static PackageInfoFlags of(long value) {
 			return new PackageInfoFlags(value);
-		}
-
-		public long getValue() {
-			return value;
 		}
 	}
 
