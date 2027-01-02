@@ -67,6 +67,14 @@ public class ProbePortableActivity extends Activity {
 		root.addView(first);
 		root.addView(second);
 		root.addView(input);
+		if (Build.VERSION.SDK_INT >= 29) {
+			try {
+				root.addView(ProbePublicRenderNode.visual(this), new LinearLayout.LayoutParams(-1, 100));
+			} catch (LinkageError unavailable) {
+				// The explicit API check below records a missing class without preventing
+				// the rest of the portable activity from running on older ATL builds.
+			}
+		}
 		setContentView(root);
 
 		report("environment", "INFO", "SDK_INT=" + Build.VERSION.SDK_INT
@@ -132,7 +140,7 @@ public class ProbePortableActivity extends Activity {
 			check("render_node_public", new Check() {
 				@Override
 				public boolean run() {
-					return RenderNodeTest.run();
+					return ProbePublicRenderNode.check();
 				}
 			});
 		else
@@ -196,24 +204,4 @@ public class ProbePortableActivity extends Activity {
 		});
 	}
 
-	/** Keep API-29-specific references in a separate class so a missing class is
-	 * reported as a failed check instead of preventing the rest of the fixture. */
-	private static final class RenderNodeTest {
-		static boolean run() {
-			android.graphics.RenderNode node = new android.graphics.RenderNode("portable");
-			node.setPosition(30, 70, 130, 120);
-			node.setTranslationX(3f);
-			node.setTranslationY(-8f);
-			node.offsetLeftAndRight(5);
-			node.offsetTopAndBottom(10);
-			if (node.getLeft() != 35 || node.getTop() != 80 || node.getRight() != 135
-					|| node.getBottom() != 130 || node.getTranslationX() != 3f
-					|| node.getTranslationY() != -8f)
-				return false;
-			android.graphics.RecordingCanvas canvas = node.beginRecording(100, 50);
-			canvas.drawColor(0xff224466);
-			node.endRecording();
-			return node.hasDisplayList();
-		}
-	}
 }

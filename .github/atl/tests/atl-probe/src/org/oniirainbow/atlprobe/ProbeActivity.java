@@ -193,6 +193,12 @@ public class ProbeActivity extends Activity {
 			}
 		});
 
+		check("public_render_node", new Check() {
+			public String run() {
+				return ProbePublicRenderNode.check() ? "public display-list recording and lifecycle" : "FAIL:public RenderNode";
+			}
+		});
+
 		check("render_node_bounds", new Check() {
 			public String run() throws Throwable {
 				return ProbeRenderNode.check();

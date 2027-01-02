@@ -343,6 +343,19 @@ public class RenderNode {
 		};
 	}
 
+	/** Public graphics RenderNode uses the same real GSK recording path. @hide */
+	public android.graphics.RecordingCanvas startPublicRecording(int width, int height) {
+		this.width = width;
+		this.height = height;
+		children.clear();
+		children_nodes.clear();
+		return new android.graphics.RecordingCanvas(nativeCreateSnapshot(), width, height, (canvas, node) -> {
+			long stub_node = nativeAddStubNode(canvas.snapshot);
+			children.add(node);
+			children_nodes.add(stub_node);
+		});
+	}
+
 	public void end(DisplayListCanvas canvas) {
 		nativeUnref(render_node);
 		render_node = nativeCreateNode(((GskCanvas)canvas).snapshot);

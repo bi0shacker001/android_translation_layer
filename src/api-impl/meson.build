@@ -296,6 +296,8 @@ srcs = [
 	'android/graphics/Rect.java',
 	'android/graphics/RectF.java',
 	'android/graphics/Region.java',
+	'android/graphics/RecordingCanvas.java',
+	'android/graphics/RenderNode.java',
 	'android/graphics/Shader.java',
 	'android/graphics/SurfaceTexture.java',
 	'android/graphics/SweepGradient.java',

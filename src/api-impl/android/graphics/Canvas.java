@@ -603,6 +603,10 @@ public class Canvas {
 		return clipPath(path);
 	}
 
+	public void drawRenderNode(RenderNode node) {
+		throw new IllegalArgumentException("RenderNode drawing requires a hardware accelerated canvas");
+	}
+
 	public boolean isHardwareAccelerated() {
 		return false;
 	}

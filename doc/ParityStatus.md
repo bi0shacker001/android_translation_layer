@@ -257,3 +257,15 @@ The portable probe and native compatibility gates test namespace
 same-ID isolation and cancellation, long flag round-trip and equivalent
 legacy/typed package lookup. Native/store retests are required before
 calling them compatible.
+
+The public `android.graphics.RenderNode` adapter now records real GSK
+display lists using ATL's existing hidden `android.view.RenderNode`,
+rather than aliasing a software canvas or returning a stub. The API-29
+subset covers layout bounds, independent translation, begin/end/discard,
+recording size, hardware canvas, nested-node recording and software canvas
+rejection. A portable fixture draws an actual nested two-color display list
+for screenshot inspection; a mandatory native probe checks the lifecycle
+and position contract. The remaining public RenderNode transform/property
+surface and full Android renderer semantics are not claimed. Reference:
+AOSP android-15.0.0_r1 graphics/java/android/graphics/{RenderNode,
+RecordingCanvas,Canvas}.java (Apache-2.0).

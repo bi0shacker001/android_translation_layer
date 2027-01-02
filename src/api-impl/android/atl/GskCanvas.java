@@ -165,6 +165,12 @@ public class GskCanvas extends DisplayListCanvas {
 	}
 
 	@Override
+	public void drawRenderNode(android.graphics.RenderNode node) {
+		if (node.hasDisplayList())
+			drawRenderNode(node.getLegacyRenderNode());
+	}
+
+	@Override
 	public void drawRenderNode(RenderNode node) {
 		native_drawRenderNode(snapshot, node.getGskNode());
 	}
