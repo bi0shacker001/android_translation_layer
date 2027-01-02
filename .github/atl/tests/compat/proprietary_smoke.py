@@ -19,7 +19,7 @@ import tempfile
 import time
 import urllib.request
 
-from differential import API, android_pid, android_ui, atl_click, atl_window, capture, parse_android_label, run, text
+from differential import API, android_pid, android_ui, atl_click, atl_window, capture, parse_android_label, run, text, start_atl_pointer
 
 PACKAGE = 'md.obsidian'
 APK_URL = 'https://github.com/obsidianmd/obsidian-releases/releases/download/v1.16.2/Obsidian-1.16.2.apk'
@@ -284,6 +284,8 @@ def main():
             ap.error('unexpected ABI')
     elif not os.environ.get('SWAYSOCK'):
         ap.error('expected isolated native compositor')
+    if args.mode == 'atl':
+        start_atl_pointer(os.environ)
     metrics = smoke(args.mode, args.serial)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(metrics, indent=2) + '\n')

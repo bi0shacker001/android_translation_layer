@@ -14,7 +14,10 @@ dnf -y install --setopt=install_weak_deps=False \
   mesa-dri-drivers mesa-libEGL mesa-libGL mesa-vulkan-drivers \
   google-noto-sans-fonts adwaita-icon-theme
 if [ "${ATL_DIFFERENTIAL:-}" = true ]; then
-  dnf -y install --setopt=install_weak_deps=False tesseract tesseract-langpack-eng
+  dnf -y install --setopt=install_weak_deps=False tesseract tesseract-langpack-eng gcc wayland-devel pkgconf-pkg-config
+  export ATL_TEST_POINTER_DIR="$(mktemp -d)"
+  bash "$here/build-test-pointer.sh" "$ATL_TEST_POINTER_DIR"
+  export ATL_TEST_POINTER="$ATL_TEST_POINTER_DIR/virtual-pointer"
 fi
 rpm -q onii-atl
 # Fedora gives sway a file capability (CAP_SYS_NICE) that a container cannot

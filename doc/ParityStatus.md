@@ -427,3 +427,17 @@ colors. Actual native screenshot, callback and same-APK launch retest
 are required. Controlled actual Color source test passed packed high
 bits/alpha and explicit unsupported non-sRGB; portable public API
 fixture compiled against SDK 35.
+
+The CI compositor runs headless without libinput devices. Previous
+sway cursor IPC commands acknowledged clicks but did not prove a client
+received wl_pointer events. The paired native test now opens one actual
+persistent isolated virtual pointer before launching any app; it sends
+absolute motion, press and release through wlroots' virtual-pointer
+protocol and never connects to a workstation display. The protocol XML
+is the unmodified MIT-licensed upstream file from swaywm/wlroots
+0855cdacb2eeeff35849e2e9c4db0aa996d78d10 (SHA-256
+`3ff6d540be0bc5228195bf072bde42117ea17945a5c2061add5d3cf97d6bb524`).
+The helper is test-only, compiled with the official Wayland scanner and
+strict C warnings; a non-CI invocation refuses before display connection.
+Native input success still requires actual app callback/pixel/navigation
+evidence, not merely a sent protocol event.

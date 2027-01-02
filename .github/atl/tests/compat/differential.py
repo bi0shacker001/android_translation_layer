@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Collect comparable store startup and one non-account interaction in disposable CI."""
 import argparse
+import atexit
+import select
 import csv
 import hashlib
 import io
@@ -161,12 +163,47 @@ def locate_next_crop(path, label, temp):
     return (bounds[0] + point[0] // scale, bounds[1] + point[1] // scale)
 
 
+_virtual_pointer = None
+
+
+def stop_atl_pointer():
+    global _virtual_pointer
+    if _virtual_pointer is not None:
+        _virtual_pointer.stdin.close()
+        try:
+            _virtual_pointer.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            _virtual_pointer.kill()
+            _virtual_pointer.wait()
+        _virtual_pointer = None
+
+
+def pointer_response(process):
+    if not select.select([process.stdout], [], [], 10)[0]:
+        raise RuntimeError('virtual pointer response timed out')
+    return process.stdout.readline().strip()
+
+
+def start_atl_pointer(env):
+    global _virtual_pointer
+    executable = env.get('ATL_TEST_POINTER')
+    if not executable or not env.get('SWAYSOCK') or env.get('GITHUB_ACTIONS') != 'true':
+        raise RuntimeError('isolated test pointer is required')
+    _virtual_pointer = subprocess.Popen([executable], env=dict(env, ATL_TEST_VIRTUAL_POINTER='1'),
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    atexit.register(stop_atl_pointer)
+    if pointer_response(_virtual_pointer) != 'READY':
+        raise RuntimeError('headless virtual pointer did not initialize')
+
+
 def atl_click(point, env):
-    for command in (f'seat - cursor set {point[0]} {point[1]}',
-                    'seat - cursor press button1', 'seat - cursor release button1'):
-        response = json.loads(text(['swaymsg', '-r', command], env=env))
-        if not response or any(not item.get('success') for item in response):
-            raise RuntimeError('compositor rejected pointer command')
+    if _virtual_pointer is None:
+        raise RuntimeError('test virtual pointer is not running')
+    # The isolated compositor has exactly one fixed 1280x800 headless output.
+    _virtual_pointer.stdin.write(f'{point[0]} {point[1]} 1280 800\n')
+    _virtual_pointer.stdin.flush()
+    if pointer_response(_virtual_pointer) != 'CLICK_SENT':
+        raise RuntimeError('virtual pointer failed to send button events')
 
 
 def atl_window(pid, env):
@@ -364,6 +401,8 @@ def main():
             ap.error('unexpected emulator API level')
         if text(adb + ['shell', 'getprop', 'ro.product.cpu.abi']).strip() != 'x86_64':
             ap.error('unexpected emulator ABI')
+    if args.mode == 'atl':
+        start_atl_pointer(os.environ)
     args.out.mkdir(parents=True, exist_ok=True)
     fixtures = {f['file']: f for f in json.loads((args.fixtures / 'fixtures.json').read_text())}
     results = []

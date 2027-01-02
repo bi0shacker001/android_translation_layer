@@ -17,7 +17,10 @@ dnf -y install --setopt=install_weak_deps=False \
   "$rpm_dir"/onii-atl-*.x86_64.rpm \
   sway grim python3 python3-pillow dbus-daemon dbus-tools procps-ng binutils \
   mesa-dri-drivers mesa-libEGL mesa-libGL mesa-vulkan-drivers \
-  google-noto-sans-fonts adwaita-icon-theme tesseract tesseract-langpack-eng
+  google-noto-sans-fonts adwaita-icon-theme tesseract tesseract-langpack-eng gcc wayland-devel pkgconf-pkg-config
+export ATL_TEST_POINTER_DIR="$(mktemp -d)"
+bash "$here/build-test-pointer.sh" "$ATL_TEST_POINTER_DIR"
+export ATL_TEST_POINTER="$ATL_TEST_POINTER_DIR/virtual-pointer"
 install -m 0755 "$(command -v sway)" /usr/local/bin/sway
 # All runtime/profile/screens/logs go to a private disposable directory. Only
 # the specific JSON output and source receipt are uploaded.
