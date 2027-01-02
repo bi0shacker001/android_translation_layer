@@ -60,6 +60,36 @@ def classify(raw):
                          for key, pattern in groups.items()}))
 
 
+def platform_symbols(raw):
+    """Extract bounded platform class/method identifiers, not app symbols or signatures."""
+    result = set()
+    for pattern in (
+        r"No (?:static|virtual|direct|interface) method ([\w$<>]+)\([^\n]*? in class L((?:android|java|javax)/[\w/$]+);",
+        r"Failed resolution of: L((?:android|java|javax)/[\w/$]+);",
+    ):
+        for match in re.finditer(pattern, raw):
+            groups = match.groups()
+            if len(groups) == 2:
+                method, owner = groups
+                result.add(owner.replace('/', '.') + '#' + method)
+            else:
+                result.add(groups[0].replace('/', '.'))
+    return sorted(result)[:30]
+
+
+def launch_component(raw):
+    """Accept only one matching package component from package-manager output."""
+    matches = set(re.findall(r'^(' + re.escape(PACKAGE) + r'/[A-Za-z0-9_.$]+)$', raw, re.M))
+    return next(iter(matches)) if len(matches) == 1 else None
+
+
+def launch_status(raw):
+    match = re.search(r'^Status:\s*(ok|timeout|error)\s*$', raw, re.M | re.I)
+    if match:
+        return match.group(1).lower()
+    return 'error' if re.search(r'^Error', raw, re.M) else 'unreported'
+
+
 def phrase_point(tsv, phrase):
     """Locate a unique recognized consecutive phrase, not arbitrary coordinates."""
     lines = {}
@@ -151,12 +181,22 @@ def smoke(mode, serial):
                 run(adb + ['shell', 'pm', 'clear', PACKAGE])
                 run(adb + ['logcat', '-c'])
                 # Local launcher only; no service navigation or account action.
+                stage = 'resolve_launcher'
+                resolved = text(adb + ['shell', 'cmd', 'package', 'resolve-activity',
+                                       '--brief', '-a', 'android.intent.action.MAIN',
+                                       '-c', 'android.intent.category.LAUNCHER', '-p', PACKAGE],
+                                check=False)
+                component = launch_component(resolved)
+                metrics['launcher_resolved'] = component is not None
+                if component is None:
+                    raise RuntimeError('launcher not resolved')
                 stage = 'launch'
-                launched = text(adb + ['shell', 'am', 'start', '-W', '-a',
-                                       'android.intent.action.MAIN', '-c',
-                                       'android.intent.category.LAUNCHER', '-p', PACKAGE])
-                if 'Status: ok' not in launched or 'Error' in launched:
-                    raise RuntimeError('launcher did not start')
+                try:
+                    launched = text(adb + ['shell', 'am', 'start', '-W', '-n', component],
+                                    check=False, timeout=90)
+                    metrics['launch_status'] = launch_status(launched)
+                except subprocess.TimeoutExpired:
+                    metrics['launch_status'] = 'timeout'
                 pid = android_pid(adb, PACKAGE)
             else:
                 metrics['signature_validation_requested'] = True
@@ -222,6 +262,7 @@ def smoke(mode, serial):
                 if log.exists():
                     raw = log.read_text(errors='replace')
             metrics['failure_categories'] = classify(raw)
+            metrics['missing_platform_symbols'] = platform_symbols(raw)
     return metrics
 
 

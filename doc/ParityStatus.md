@@ -183,3 +183,25 @@ packaging source outside its test/documentation allowlist, verifies the RPM
 artifact's internal source revision and checksum, and runs in a separate
 Fedora container with no publishing permissions. Only generic metrics and
 harness/runtime provenance are uploaded.
+
+The plain AOSP reference retry (run 53246420071, artifact 18445086649,
+SHA-256 `68758eda8012380e063923eebb187b69a3b9d764ecf8f44216fca292ebc6a342`)
+reused the exact fixture artifact from run 53245651790 at source
+`187257d738112bca310d27c7f540fb50eca83600`. API 35 x86_64 and 1280×800
+booted without the earlier launcher ANR. Aurora Next, Droid-ify Updates
+(after declining the notification permission), and the portable Check
+button all received actual taps; the processes remained alive, pixels
+changed, and the portable probe explicitly passed input callback and
+clipboard in addition to its five startup checks.
+
+The same publisher Obsidian APK passed digest, signature, package identity
+and install on the AOSP reference, but the original implicit launcher step
+failed without useful crash-category evidence. Native isolated Fedora
+run 53246633434 (artifact 18444143165, SHA-256
+`5f71febafd183e5e81df67d94aa25f9b87afa5d9b53bb2a52fd2fd6d45c6930f`)
+reused runtime source `166a005dab479c1ae7684bfd157a7a318021f167`; its
+process died before a visible window (five missing-method category lines,
+two native-crash category lines). Neither is a qualified app launch.
+The retry uses explicit package-manager launcher resolution, checks process
+and focus despite launch wait timeouts, and retains only bounded public
+platform symbol names, never signatures, proprietary symbols or raw traces.

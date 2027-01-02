@@ -66,9 +66,12 @@ jobs:
       - name: Observe first-party Obsidian local startup
         env:
           RUNTIME_SHA: ${{ inputs.runtime_sha }}
+          HARNESS_SHA: ${{ needs.resolve.outputs.revision }}
         run: |
+          set -euo pipefail
+          test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)" = "$HARNESS_SHA"
           mkdir -p proprietary-evidence
-          printf 'harness_source=%s\n' "$(git rev-parse HEAD)" > proprietary-evidence/harness-provenance.txt
+          printf 'harness_source=%s\n' "$HARNESS_SHA" > proprietary-evidence/harness-provenance.txt
           bash .github/atl/tests/run-proprietary-fedora.sh "$PWD/rpm" "$RUNTIME_SHA" "$PWD/proprietary-evidence"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
