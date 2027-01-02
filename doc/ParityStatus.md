@@ -452,3 +452,58 @@ tests a settled attached view finding a dispatcher, a detached view
 without an ancestor returning null, and a detached child with an
 explicit ancestor-supplied dispatcher finding that dispatcher. No
 context-only or app-specific fallback is used.
+
+Final bounded paired verification (runtime and fixture source
+57446a3c333fbde8f095443ac8672a38dae0f1a5): exact Fedora RPM artifact
+18448243137 (SHA-256
+`4cd01aa63232cf6571dccde8d8d6f5188b89ad284edbc274ca9904f1ea3c5c4b`).
+Stock AOSP API 35 x86_64 reference run 53255241847, artifact 18448551956
+(checksum `b537b5abcabc4c10e6e650bb4000fc3ebf6cac94541029a7646f5377ff515f14`),
+and native paired run 53256731675, artifact 18449176356 (checksum
+`a8882a590d70dca92f4354d9e5a6f71834feb20a89a3c8f383e4b799c7bf814d`),
+used the same signed portable APK SHA-256
+`48f0412c8d1ac0b7e131617e5edd674f4c8312557ad591ed50b370dff30585ea`
+and unchanged Aurora/Droid-ify APK hashes. All 18 portable checks PASS
+on both runtimes, including a real Check button click, clipboard round
+trip, committed overlay and default Back callbacks from the actual
+native toolbar, sRGB ColorLong, WebView loader, Back ancestor lookup
+and previously tested public API contracts. Screenshot measurements
+give identical 6,000 blue pixels and 2,400 pink pixels with matching
+relative RenderNode offsets, plus identical green 3,200-pixel 80x40
+XML shape tint. The default native Check label is now readable and
+actual input delivered. These are fixture-level results, not full
+application or visual parity.
+
+Stock Aurora and Droid-ify both remained foreground during actual Next
+and Updates taps. Native API35 launches fail later: Aurora has framework
+resource lookup failure `0x106009e` followed by JNI SIGABRT; Droid-ify
+has missing `android.view.Menu.setGroupDividerEnabled(boolean)`
+followed by a pending-exception JNI abort. Neither achieves a visible
+first screen at API35; the original Aurora overlap at the default
+runtime SDK remains separately verified corrected in the earlier
+snapshot. Do not conflate the original screenshot repair with modern
+full store support. Obsidian's identical signed 1.16.2 APK starts on
+stock Android but fails on ATL with no visible window. Native artifact
+18449506262 (checksum
+`407fe27b9ade6bd7056e365d61b630512848318c6aef1339b9c78307152e4ee9`)
+has zero missing-method/class/link errors. A bounded platform-only
+diagnostic rerun 53257153607, artifact 18449506883 (checksum
+`7880c3e6e972546b9de5e99bf20926f63e01502889b9be7de6a984a9783fd4db`)
+records SIGABRT (6), ART CheckJNI `GetMethodID` with pending
+`java.lang.NoSuchFieldError`, and ATL-owned `activity_start`.
+No APK, proprietary screenshots or raw logs were retained.
+
+The 76c122 predecessor compiled and ran on Alpine edge x86_64
+(126/132 pass, artifact 18449605337, checksum
+`6e2cf90bbdc3cb2c535fdaf8af30350e4e6d5e5eab70caaee7dc622581dd16f9`)
+and aarch64 (127/133 pass, artifact 18449461708, checksum
+`695fe0f41befd2088c0947cfe5d22192f3bc16198aceb5a5bb63343d26fe8a19`),
+both with zero regressions against the previous baseline. This is not
+qualification of subsequent runtime commits.
+
+The exact 57446 full Fedora compatibility suite finished with 134 of
+141 passing, five skipped, one baseline Unity crash, and one failed
+same-API differential capture/acceptance gate (`worse=[]`). Both
+default-SDK Aurora and Droid-ify launch checks passed. Artifact
+18450085157, checksum
+`3a8febe15b97534023140f0ff3a5601fda7cbc3d4e91651b15aaa8a72e118b86`.
