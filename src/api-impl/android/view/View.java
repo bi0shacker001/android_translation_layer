@@ -2322,6 +2322,19 @@ public class View implements Drawable.Callback {
 
 	public void requestApplyInsets() {}
 
+	private android.window.OnBackInvokedDispatcher windowBackDispatcher;
+
+	/** Set this only on the decor root of its owning window. @hide */
+	void setWindowBackDispatcher(android.window.OnBackInvokedDispatcher dispatcher) {
+		windowBackDispatcher = dispatcher;
+	}
+
+	public android.window.OnBackInvokedDispatcher findOnBackInvokedDispatcher() {
+		if (!isAttachedToWindow())
+			return null;
+		return getRootView().windowBackDispatcher;
+	}
+
 	public View getRootView() {
 		View view = this;
 		while (view.parent instanceof View) {

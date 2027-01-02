@@ -693,6 +693,22 @@ public class GradientDrawable extends Drawable {
 		invalidateSelf();
 	}
 
+	@Override
+	public boolean isStateful() {
+		return mGradientState.mTint != null && mGradientState.mTint.isStateful();
+	}
+
+	@Override
+	protected boolean onStateChange(int[] state) {
+		PorterDuffColorFilter previous = mTintFilter;
+		mTintFilter = updateTintFilter(mTintFilter, mGradientState.mTint, mGradientState.mTintMode);
+		if (previous != mTintFilter) {
+			invalidateSelf();
+			return true;
+		}
+		return false;
+	}
+
 	//@Override
 	public int getOpacity() {
 		return mGradientState.mOpaque ? PixelFormat.OPAQUE : PixelFormat.TRANSLUCENT;
@@ -933,7 +949,7 @@ public class GradientDrawable extends Drawable {
 		}
 
 		if (state.mTint != null && state.mTint.canApplyTheme()) {
-			state.mTint = state.mTint.obtainForTheme(t);
+			setTintList(state.mTint.obtainForTheme(t));
 		}
 
 		if (state.mAttrSize != null) {
@@ -1021,6 +1037,10 @@ public class GradientDrawable extends Drawable {
 
 		setShape(shapeType);
 		setDither(dither);
+		// The canonical Android button shape is white plus a theme-provided
+		// colorButtonNormal tint. Preserve the root shape tint at inflation.
+		if (a.hasValue(com.android.internal.R.styleable.GradientDrawable_tint))
+			setTintList(a.getColorStateList(com.android.internal.R.styleable.GradientDrawable_tint));
 	}
 
 	@Override
@@ -1512,6 +1532,7 @@ public class GradientDrawable extends Drawable {
 	}
 
 	private void initializeWithState(GradientState state) {
+		mTintFilter = state.mTint != null ? updateTintFilter(mTintFilter, state.mTint, state.mTintMode) : null;
 		if (state.mHasSolidColor) {
 			mFillPaint.setColor(state.mSolidColor);
 		} else if (state.mColors == null) {

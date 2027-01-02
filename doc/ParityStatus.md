@@ -385,3 +385,45 @@ This common missing API is addressed by the next committed Back dispatcher
 candidate, which remains to be native-tested. Its sanitized metrics
 contain only the platform symbol and failure category counts; no app
 binary, screenshots or raw logs were published.
+
+The bounded Back/flex/default-style candidate a140ff5 built a native
+Fedora RPM (artifact 18446544265, SHA-256
+`79394143aaee0a9273ebbd9aab8724e51bd4d29a116e223bb966ce8dd1414703`).
+Its exact portable stock Android reference ran all 15 checks successfully,
+including actual overlay then default committed Back callbacks, Button
+style and flex API, and both stores' actual navigation (artifact
+18446413013, checksum
+`aae9f326cc75e60857d37ce9494bfd875a08fa3ce184293335786f9493182dda`).
+The exact native paired run 53253755472, artifact 18448190534 (checksum
+`244e362bdbd4fd9100a62c53911e7b63f00018b1ac4dcb01930e250e8099d3fe`),
+passed all eleven portable startup checks. Back registration and enabled
+native titlebar were observed, but no callback invocation marker after
+the two synthetic pointer actions. The standard Check label became
+larger and centered, but remained near-white on white, and OCR did not
+click it. Input, clipboard and committed Back delivery remain unverified.
+Aurora advanced to missing `Paint.setColor(long)`, Droid-ify to
+`View.findOnBackInvokedDispatcher()`. Exact signed Obsidian's isolated
+native run 53253757759 artifact 18448350289 (checksum
+`b33d9ad3eb93abc9df9d55e24becfacc8bdae86af4356430e1449a95208b0c84`)
+advanced to missing `WebView.getWebViewClassLoader()` with no visible
+window. No proprietary data was retained beyond platform metrics.
+
+Final bounded API/theme pass: the actual ATL WebView provider is in the
+framework classpath (api-impl.jar), not Chromium, so the public getter
+returns that implementation's real class loader. Public tests resolve
+WebView and WebViewClient; the native test additionally verifies the
+actual framework loader and that absent Chromium glue raises normal
+ClassNotFoundException. Paint now preserves the sRGB ColorLong high
+32-bit ARGB layout (and getColorLong round-trip); unsupported non-sRGB
+packed values are explicitly rejected, not truncated or claimed as
+wide-gamut support. Attached views locate the owning decor root's
+Back dispatcher rather than using an unattached Context shortcut.
+The canonical Android button drawable is white with a shape-level
+theme tint (`?attr/colorButtonNormal`). ATL had ignored the root
+GradientDrawable tint attribute, leaving the white fill unmodified
+despite a dark theme's light text. Preserve the actual tint and state
+updates and add a known tinted-shape visual fixture; do not hardcode app
+colors. Actual native screenshot, callback and same-APK launch retest
+are required. Controlled actual Color source test passed packed high
+bits/alpha and explicit unsupported non-sRGB; portable public API
+fixture compiled against SDK 35.

@@ -176,6 +176,32 @@ public class ProbeActivity extends Activity {
 			}
 		});
 
+		check("color_long", new Check() {
+			public String run() {
+				if (!ProbeModernServices.colorLong())
+					return "FAIL:sRGB ColorLong";
+				try {
+					android.graphics.Color.toArgb(1L);
+					return "FAIL:non-sRGB silently converted";
+				} catch (UnsupportedOperationException expected) {
+					return "sRGB round-trip; unsupported color space explicitly rejected";
+				}
+			}
+		});
+		check("webview_loader", new Check() {
+			public String run() throws Exception {
+				if (!ProbeModernServices.webViewLoader()
+						|| android.webkit.WebView.getWebViewClassLoader() != android.webkit.WebView.class.getClassLoader())
+					return "FAIL:actual framework WebView provider loader";
+				try {
+					android.webkit.WebView.getWebViewClassLoader().loadClass("org.chromium.support_lib_glue.SupportLibReflectionUtil");
+					return "FAIL:unexpected Chromium provider glue";
+				} catch (ClassNotFoundException expected) {
+					return "actual framework provider loader; absent Chromium glue fails normally";
+				}
+			}
+		});
+
 		check("periodic_flex", new Check() {
 			public String run() {
 				return ProbeModernServices.periodicFlex(ProbeActivity.this) ? "periodic minimum and flex" : "FAIL:periodic flex";

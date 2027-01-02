@@ -7,6 +7,10 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 
 /** Public Android API 33/34 regression checks, also runnable on stock Android. */
 final class ProbeModernServices {
@@ -42,6 +46,21 @@ final class ProbeModernServices {
 			one.cancel(id);
 			two.cancel(id);
 		}
+	}
+
+	static boolean colorLong() {
+		int argb = 0x7f224466;
+		long packed = Color.pack(argb);
+		Paint paint = new Paint();
+		paint.setColor(packed);
+		return packed == 0x7f22446600000000L && Color.toArgb(packed) == argb
+				&& paint.getColor() == argb && paint.getColorLong() == packed;
+	}
+
+	static boolean webViewLoader() throws Exception {
+		ClassLoader loader = WebView.getWebViewClassLoader();
+		return loader != null && loader.loadClass(WebView.class.getName()) == WebView.class
+				&& loader.loadClass(WebViewClient.class.getName()) == WebViewClient.class;
 	}
 
 	static boolean periodicFlex(Context context) {

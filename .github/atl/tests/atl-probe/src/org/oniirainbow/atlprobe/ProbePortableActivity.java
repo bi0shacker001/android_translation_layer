@@ -77,6 +77,12 @@ public class ProbePortableActivity extends Activity {
 				// the rest of the portable activity from running on older ATL builds.
 			}
 		}
+		int tintResource = getResources().getIdentifier("atl_probe_tinted_shape", "drawable", getPackageName());
+		if (tintResource != 0) {
+			View tinted = new View(this);
+			tinted.setBackground(getDrawable(tintResource));
+			root.addView(tinted, new LinearLayout.LayoutParams(80, 40));
+		}
 		setContentView(root);
 
 		report("environment", "INFO", "SDK_INT=" + Build.VERSION.SDK_INT
@@ -122,6 +128,18 @@ public class ProbePortableActivity extends Activity {
 			});
 		else
 			report("typed_parcelable", "SKIP", "API 33 required");
+		check("color_long", new Check() {
+			@Override
+			public boolean run() {
+				return ProbeModernServices.colorLong();
+			}
+		});
+		check("webview_loader", new Check() {
+			@Override
+			public boolean run() throws Exception {
+				return ProbeModernServices.webViewLoader();
+			}
+		});
 		check("button_style", new Check() {
 			@Override
 			public boolean run() {
@@ -198,6 +216,15 @@ public class ProbePortableActivity extends Activity {
 		if (layoutReported)
 			return;
 		layoutReported = true;
+		if (Build.VERSION.SDK_INT >= 33)
+			check("back_view_dispatcher", new Check() {
+				@Override
+				public boolean run() {
+					return input.isAttachedToWindow()
+							&& input.findOnBackInvokedDispatcher() == getOnBackInvokedDispatcher()
+							&& new View(ProbePortableActivity.this).findOnBackInvokedDispatcher() == null;
+				}
+			});
 		check("layout", new Check() {
 			@Override
 			public boolean run() throws Exception {

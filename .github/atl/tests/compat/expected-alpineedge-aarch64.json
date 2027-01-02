@@ -61,6 +61,8 @@
   "probe.typed_parcelable": "pass",
   "probe.job_namespaces": "pass",
   "probe.periodic_flex": "pass",
+  "probe.color_long": "pass",
+  "probe.webview_loader": "pass",
   "probe.package_info_flags": "pass",
   "probe.public_render_node": "pass",
   "probe.render_node_bounds": "pass",

@@ -201,6 +201,16 @@ public class WebView extends ViewGroup {
 
 	public void clearCache(boolean includeDiskFiles) {}
 
+	/**
+	 * ATL's WebView provider is the WebKit-backed framework implementation,
+	 * loaded from api-impl.jar on the runtime class path. Return that actual
+	 * loader, rather than impersonating a Chromium provider.
+	 */
+	public static ClassLoader getWebViewClassLoader() {
+		ClassLoader loader = WebView.class.getClassLoader();
+		return loader != null ? loader : ClassLoader.getSystemClassLoader();
+	}
+
 	// directly accessed by androidx WebViewGlueCommunicator to get ClassLoader
 	private static Object getFactory() {
 		return new Object();

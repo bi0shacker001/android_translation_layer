@@ -47,6 +47,19 @@ public class Color {
 		return color;
 	}
 
+	/** Android API 26 sRGB ColorLong layout uses the high 32 bits for ARGB. */
+	public static long pack(int color) {
+		return (color & 0xffffffffL) << 32;
+	}
+
+	public static int toArgb(long color) {
+		// Low six bits identify the color space. ATL's renderer currently only
+		// represents sRGB color ints. Do not truncate a packed wide-gamut value.
+		if ((color & 0x3fL) != 0)
+			throw new UnsupportedOperationException("ATL ColorLong supports sRGB only");
+		return (int) (color >>> 32);
+	}
+
 	public static int argb(int alpha, int red, int green, int blue) {
 		return (alpha << 24) | (red << 16) | (green << 8) | (blue << 0);
 	}

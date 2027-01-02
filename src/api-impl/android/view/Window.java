@@ -43,6 +43,7 @@ public class Window {
 		this.callback = callback;
 		this.context = context;
 		decorView = new FrameLayout(context);
+		decorView.setWindowBackDispatcher(getOnBackInvokedDispatcher());
 		// DecorView grabs all touch events and propagates them in Java
 		decorView.native_registerTouchEventPropagation(decorView.widget);
 		decorView.setId(android.R.id.content);
@@ -67,6 +68,7 @@ public class Window {
 	}
 	public void setCallback(Window.Callback callback) {
 		this.callback = callback;
+		decorView.setWindowBackDispatcher(getOnBackInvokedDispatcher());
 	}
 
 	public void setContentView(View view) {
