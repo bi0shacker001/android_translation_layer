@@ -118,6 +118,22 @@ the Android accessibility hierarchy when available, and a bounded OCR crop
 for the small Aurora Next label, and declines the notification prompt in the
 synthetic profile before testing app navigation.
 
+The second Android capture
+([run 53245651790](https://github.com/bi0shacker001/android_translation_layer/actions/runs/53245651790),
+artifact `18444656732`, SHA-256
+`77ba00c9fae62ccb8c208b6988380f5794470effd49851047ad56e16fbb33f56`)
+booted API 35 x86_64 at 1280×800, and its synthetic probe passed parcel,
+private file, public RenderNode positioning/recording, resume, and layout.
+However, all screenshots were obscured by a Pixel Launcher system ANR,
+so none of the input interactions is verified. Use an official plain AOSP
+API 35 x86_64 image with the display configured before boot. The capture
+flags system ANR overlays instead of treating them as valid app interactions.
+A reference-only retry may reuse `reference_fixture_run` and
+`reference_fixture_sha` from the original paired run; the workflow verifies
+run identity and unchanged fixture source before downloading its exact
+archive. This preserves the generated APK's signer and digest for an actual
+pair without recompiling the native runtime.
+
 The synthetic portable probe activity uses only public Android API for
 RenderNode layout/recording, parcel round-trip, private files, view layout,
 lifecycle, actual input callback and clipboard. It additionally logs the API

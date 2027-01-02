@@ -103,6 +103,23 @@ def android_ui(adb):
         run(adb + ['shell', 'rm', '-f', path], check=False)
 
 
+def reference_anr(xml, ocr):
+    """A system ANR modal is a reference-environment blocker, not app acceptance."""
+    if xml:
+        try:
+            root = ET.fromstring(xml)
+            for node in root.iter('node'):
+                if node.get('package') in {'android', 'com.android.systemui'}:
+                    value = node.get('text', '').replace('’', "'").casefold()
+                    if "isn't responding" in value or "not responding" in value:
+                        return True
+        except ET.ParseError:
+            pass
+    words = ' '.join(row.get('text', '') for row in csv.DictReader(io.StringIO(ocr), delimiter='\t'))
+    words = words.replace('’', "'").casefold()
+    return ("isn't responding" in words or "not responding" in words) and "close app" in words and "wait" in words
+
+
 def parse_android_label(xml, label, packages):
     """Find one enabled visible accessibility node in the intended package."""
     def normalize(value):
@@ -217,7 +234,7 @@ def capture_case(mode, adb, env, fixtures, out, fixture):
                     ui = android_ui(adb)
                     permission = parse_android_label(ui, "Don't allow", {
                         'com.android.permissioncontroller', 'com.google.android.permissioncontroller'})
-                    if permission is not None:
+                    if permission is not None and "notification" in ui.casefold():
                         capture(out / (package + '-permission.png'), mode, adb, local_env)
                         # Denial is the chosen synthetic-profile policy, not consent to a real account.
                         run(adb + ['shell', 'input', 'tap', str(permission[0]), str(permission[1])])
@@ -228,6 +245,9 @@ def capture_case(mode, adb, env, fixtures, out, fixture):
                     ui = None
             before = out / (package + '-before.png')
             result['before_size'], ocr = capture(before, mode, adb, local_env)
+            if mode == 'android' and reference_anr(ui, ocr):
+                result['reference_system_overlay'] = True
+                raise RuntimeError('reference system ANR obscures app interaction')
             point = parse_android_label(ui, action, {package}) if ui else None
             if point is not None:
                 result['input_method'] = 'Android accessibility hierarchy'

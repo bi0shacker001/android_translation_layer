@@ -26,8 +26,19 @@ on:
         required: false
         type: boolean
         default: false
+      reference_fixture_run:
+        description: Optional same-repository fixture run ID for reference-only retry
+        required: false
+        type: string
+        default: ''
+      reference_fixture_sha:
+        description: Exact source SHA of the reused fixture run
+        required: false
+        type: string
+        default: ''
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: atl-fedora-${{ inputs.source_ref || github.sha }}
   cancel-in-progress: false
@@ -47,6 +58,16 @@ jobs:
         run: |
           set -euo pipefail
           echo "revision=$(git rev-parse --verify HEAD^{commit})" >> "$GITHUB_OUTPUT"
+      - name: Validate reference fixture retry inputs
+        env:
+          REFERENCE_ONLY: ${{ inputs.android_reference_only }}
+          FIXTURE_RUN: ${{ inputs.reference_fixture_run }}
+          FIXTURE_SHA: ${{ inputs.reference_fixture_sha }}
+        run: |
+          if [ -n "$FIXTURE_RUN" ] || [ -n "$FIXTURE_SHA" ]; then
+            test "$REFERENCE_ONLY" = true
+            [[ "$FIXTURE_RUN" =~ ^[0-9]+$ && "$FIXTURE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          fi
   android-apps-fedora:
     if: inputs.android_apps_only == true
     needs: resolve
@@ -137,7 +158,7 @@ jobs:
   # Test apps for the headless check: the atl-probe app built from source on the
   # stock runner's Android SDK (a JVM in CI only), and the pinned upstream test APKs.
   fixtures:
-    if: inputs.android_apps_only != true
+    if: inputs.android_apps_only != true && inputs.reference_fixture_run == ''
     needs: resolve
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -192,7 +213,7 @@ jobs:
           retention-days: 90
 
   android-reference:
-    if: inputs.android_apps_only != true && (inputs.differential == true || inputs.android_reference_only == true)
+    if: always() && needs.resolve.result == 'success' && inputs.android_apps_only != true && (inputs.differential == true || inputs.android_reference_only == true) && (needs.fixtures.result == 'success' || (inputs.android_reference_only == true && inputs.reference_fixture_run != ''))
     needs: [resolve, fixtures]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -201,7 +222,30 @@ jobs:
         with:
           ref: ${{ needs.resolve.outputs.revision }}
           persist-credentials: false
+      - name: Verify reused fixture source and run identity
+        if: inputs.reference_fixture_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FIXTURE_RUN: ${{ inputs.reference_fixture_run }}
+          FIXTURE_SHA: ${{ inputs.reference_fixture_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p android-evidence
+          printf "stage=fixture_provenance\n" > android-evidence/setup-status.txt
+          [[ "$FIXTURE_RUN" =~ ^[0-9]+$ && "$FIXTURE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FIXTURE_RUN" --jq .head_sha)" = "$FIXTURE_SHA"
+          git fetch --no-tags --depth=1 origin "$FIXTURE_SHA"
+          git diff --exit-code "$FIXTURE_SHA" HEAD -- .github/atl/tests/atl-probe .github/atl/tests/build-fixtures.sh .github/atl/tests/compat/fixtures.txt tools/fixtures/package-installer
+          printf 'run=%s\nsource=%s\n' "$FIXTURE_RUN" "$FIXTURE_SHA" > android-evidence/fixture-provenance.txt
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: inputs.reference_fixture_run != ''
+        with:
+          name: atl-test-fixtures
+          path: fixtures
+          run-id: ${{ inputs.reference_fixture_run }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: inputs.reference_fixture_run == ''
         with:
           name: atl-test-fixtures
           path: fixtures

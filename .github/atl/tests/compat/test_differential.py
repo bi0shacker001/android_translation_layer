@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import unittest
-from differential import parse_ocr, redact_trace, parse_portable, parse_android_label
+from differential import parse_ocr, redact_trace, parse_portable, parse_android_label, reference_anr
 
 HEADER = 'left\ttop\twidth\theight\tconf\ttext\n'
 
@@ -32,6 +32,12 @@ class DifferentialTest(unittest.TestCase):
         self.assertIsNone(parse_android_label(xml, 'Next', {'com.aurora.store', 'other'}))
         self.assertIsNone(parse_android_label(xml, 'Next', {'wrong'}))
         self.assertIsNone(parse_android_label(xml, 'Next', {'com.android.permissioncontroller'}))
+
+    def test_reference_system_anr_is_not_valid_app_evidence(self):
+        xml = ('<hierarchy><node package="android" text="Pixel Launcher isn\'t responding"/>'
+               '</hierarchy>')
+        self.assertTrue(reference_anr(xml, HEADER))
+        self.assertFalse(reference_anr(xml.replace('package="android"', 'package="test.app"'), HEADER))
 
     def test_portable_observations_limit_keys(self):
         raw = ('I/ATLPORTABLE(1): environment INFO SDK_INT=35 ABI=x86_64\n'

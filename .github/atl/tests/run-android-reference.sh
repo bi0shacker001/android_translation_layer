@@ -35,27 +35,34 @@ fi
 test -x "$cmdline/sdkmanager"
 test -x "$cmdline/avdmanager"
 export PATH="$cmdline:$sdk/platform-tools:$sdk/emulator:$PATH"
-image='system-images;android-35;google_apis;x86_64'
+image='system-images;android-35;default;x86_64'
+printf '%s\n' "$image" > "$out/reference-image.txt"
 stage=sdk_install
 sdkmanager --sdk_root="$sdk" "emulator" "platform-tools" "$image"
 stage=avd_create
 printf 'no\n' | avdmanager create avd -n atl_reference -k "$image" --device pixel_6 --force
+# Configure the physical display before boot; changing wm size after boot
+# caused a Pixel Launcher ANR in the first landscape reference captures.
+config="$ANDROID_AVD_HOME/atl_reference.avd/config.ini"
+test -f "$config"
+sed -i -E '/^(hw.lcd.width|hw.lcd.height|hw.lcd.density|hw.initialOrientation)=/d' "$config"
+printf 'hw.lcd.width=1280\nhw.lcd.height=800\nhw.lcd.density=160\nhw.initialOrientation=landscape\n' >> "$config"
 serial=emulator-5554
 stage=avd_boot
 emulator -avd atl_reference -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim \
-  -gpu swiftshader_indirect -accel on -memory 2048 -cores 2 > "$RUNNER_TEMP/atl-emulator.log" 2>&1 &
+  -gpu swiftshader_indirect -accel on -memory 3072 -cores 2 > "$RUNNER_TEMP/atl-emulator.log" 2>&1 &
 pid=$!
 timeout 120 adb -s "$serial" wait-for-device
 timeout 240 bash -c 'until [ "$(adb -s "$1" shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done' _ "$serial"
 stage=booted
 adb -s "$serial" shell getprop ro.build.version.sdk > "$out/reference-api.txt"
 adb -s "$serial" shell getprop ro.product.cpu.abi > "$out/reference-abi.txt"
-adb -s "$serial" shell wm size 1280x800
-adb -s "$serial" shell wm density 160
+adb -s "$serial" shell wm size > "$out/reference-display.txt"
+adb -s "$serial" shell wm density >> "$out/reference-display.txt"
 adb -s "$serial" shell settings put system accelerometer_rotation 0
-adb -s "$serial" shell settings put system user_rotation 0
 adb -s "$serial" shell cmd uimode night no
 adb -s "$serial" shell input keyevent 82
+sleep 20
 stage=app_capture
 capture_rc=0
 python3 "$here/compat/differential.py" --mode android --serial "$serial" --fixtures "$fixtures" --out "$out" || capture_rc=$?
