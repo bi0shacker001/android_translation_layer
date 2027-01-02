@@ -287,6 +287,12 @@ public class PopupMenu {
 		}
 
 		@Override
+		public void setGroupDividerEnabled(boolean groupDividerEnabled) {
+			// AOSP Menu's default implementation is a no-op. GTK's
+			// current popup model does not expose group separators.
+		}
+
+		@Override
 		public void setGroupVisible(int group, boolean visible) {
 			// TODO Auto-generated method stub
 			throw new UnsupportedOperationException("Unimplemented method 'setGroupVisible'");

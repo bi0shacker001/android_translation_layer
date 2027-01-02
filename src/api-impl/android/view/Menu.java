@@ -32,6 +32,9 @@ public interface Menu {
 
 	public void setGroupVisible(int group, boolean visible);
 
+	/** Requests visual separation between item groups (API 28). */
+	public void setGroupDividerEnabled(boolean groupDividerEnabled);
+
 	public void removeItem(int id);
 
 	public int size();

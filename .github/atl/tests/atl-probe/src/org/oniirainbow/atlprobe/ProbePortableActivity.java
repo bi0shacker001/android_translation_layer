@@ -148,6 +148,20 @@ public class ProbePortableActivity extends Activity {
 				return input.getBackground() != null && (input.getCurrentTextColor() >>> 24) != 0;
 			}
 		});
+		if (Build.VERSION.SDK_INT >= 28)
+			check("menu_group_divider", new Check() {
+				@Override
+				public boolean run() {
+					android.view.Menu menu = new android.widget.PopupMenu(
+							ProbePortableActivity.this, input).getMenu();
+					android.view.MenuItem first = menu.add(1, 101, 0, "First");
+					menu.setGroupDividerEnabled(true);
+					android.view.MenuItem second = menu.add(2, 102, 1, "Second");
+					menu.setGroupDividerEnabled(false);
+					return menu.size() == 2 && menu.findItem(101) == first
+							&& menu.findItem(102) == second;
+				}
+			});
 		check("periodic_flex", new Check() {
 			@Override
 			public boolean run() {
