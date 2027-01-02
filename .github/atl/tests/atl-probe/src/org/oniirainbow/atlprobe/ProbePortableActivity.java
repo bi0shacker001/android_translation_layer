@@ -89,6 +89,15 @@ public class ProbePortableActivity extends Activity {
 				}
 			}
 		});
+		if (Build.VERSION.SDK_INT >= 33)
+			check("typed_parcelable", new Check() {
+				@Override
+				public boolean run() {
+					return ProbeTypedParcelable.check();
+				}
+			});
+		else
+			report("typed_parcelable", "SKIP", "API 33 required");
 		check("private_file", new Check() {
 			@Override
 			public boolean run() throws Exception {

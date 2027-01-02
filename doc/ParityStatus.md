@@ -205,3 +205,19 @@ two native-crash category lines). Neither is a qualified app launch.
 The retry uses explicit package-manager launcher resolution, checks process
 and focus despite launch wait timeouts, and retains only bounded public
 platform symbol names, never signatures, proprietary symbols or raw traces.
+
+Native proprietary retry 53247125349, artifact 18445410981 (SHA-256
+`2edde570955bcbd60e128fb489b6ff653db570ccf492f31e349302d27e4bb867`),
+verified unchanged runtime `166a005dab479c1ae7684bfd157a7a318021f167`
+and harness `e6ab5ae0648941829d9d0b1de1f89e21eb8411d4`.
+The process still exited before a visible window; the constrained symbol
+extractor identified `android.os.Bundle#getParcelable`. ATL supplied only
+the older one-argument overload. The API-33 typed Bundle lookup and its
+Intent forwarding now use the existing eager map and type-checked cast,
+with a public-API probe for direct and supertype matches, nullable keys,
+missing/null/wrong values, null class rejection, and the legacy overload.
+The [AOSP Android 15 source](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/core/java/android/os/Bundle.java)
+and adjacent BaseBundle and Intent implementations are the source behavior
+reference (Apache-2.0). This change does not rely on proprietary app
+internals. Native qualification and exact app retest are required before
+claiming compatibility.

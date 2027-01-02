@@ -794,6 +794,16 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	}
 
 	/**
+	 * Type-safe Parcelable lookup introduced in API 33.
+	 * Adapted from AOSP android-15.0.0_r1 (Apache-2.0).
+	 * The unbounded T permits callers to ask for a Parcelable's superclass
+	 * or interface, even when that type does not itself implement Parcelable.
+	 */
+	public <T> T getParcelable(String key, Class<T> clazz) {
+		return get(key, clazz);
+	}
+
+	/**
 	 * Returns the value associated with the given key, or null if
 	 * no mapping of the desired type exists for the given key or a null
 	 * value is explicitly associated with the key.

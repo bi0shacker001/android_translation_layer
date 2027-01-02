@@ -746,6 +746,11 @@ public class Intent implements Parcelable {
 		return extras.getParcelable(name);
 	}
 
+	// API 33 typed extra lookup (AOSP android-15.0.0_r1, Apache-2.0).
+	public <T> T getParcelableExtra(String name, Class<T> clazz) {
+		return extras == null ? null : extras.getParcelable(name, clazz);
+	}
+
 	public String[] getStringArrayExtra(String name) {
 		return extras.getStringArray(name);
 	}

@@ -4,6 +4,7 @@ import android.atl.annotation.Export;
 import android.util.ArrayMap;
 import android.util.Log;
 import java.util.Set;
+import java.util.Objects;
 
 public class BaseBundle {
 	protected static final String TAG = "Bundle";
@@ -86,6 +87,19 @@ public class BaseBundle {
 	@Export
 	public Object get(String key) {
 		return mMap.get(key);
+	}
+
+	// API 33 typed lookup, adapted to ATL's eager map from AOSP
+	// android-15.0.0_r1, core/java/android/os/BaseBundle.java.
+	<T> T get(String key, Class<T> clazz) {
+		Objects.requireNonNull(clazz);
+		Object value = mMap.get(key);
+		try {
+			return clazz.cast(value);
+		} catch (ClassCastException e) {
+			typeWarning(key, value, clazz.getName(), e);
+			return null;
+		}
 	}
 
 	/**

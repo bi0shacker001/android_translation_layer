@@ -176,6 +176,12 @@ public class ProbeActivity extends Activity {
 			}
 		});
 
+		check("typed_parcelable", new Check() {
+			public String run() {
+				return ProbeTypedParcelable.check() ? "typed Bundle and Intent lookup" : "FAIL:typed Parcelable semantics";
+			}
+		});
+
 		check("render_node_bounds", new Check() {
 			public String run() throws Throwable {
 				return ProbeRenderNode.check();
