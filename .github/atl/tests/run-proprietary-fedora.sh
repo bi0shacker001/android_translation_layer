@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Dedicated disposable native run. Only generic metrics escape the test container.
+set -euo pipefail
+test "${GITHUB_ACTIONS:-}" = true
+test -f /.dockerenv
+rpm_dir=${1:?qualified RPM artifact directory}
+rpm_source=${2:?exact RPM source commit}
+out=${3:?metrics directory}
+here=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$out"
+test "$(cat "$rpm_dir/source-revision.txt")" = "$rpm_source"
+(cd "$rpm_dir" && sha256sum -c sha256sums.txt)
+printf 'runtime_source=%s\n' "$rpm_source" > "$out/runtime-provenance.txt"
+dnf -y install --setopt=install_weak_deps=False \
+  "$rpm_dir"/onii-atl-*.x86_64.rpm \
+  sway grim python3 python3-pillow dbus-daemon dbus-tools procps-ng binutils \
+  mesa-dri-drivers mesa-libEGL mesa-libGL mesa-vulkan-drivers \
+  google-noto-sans-fonts adwaita-icon-theme tesseract tesseract-langpack-eng
+install -m 0755 "$(command -v sway)" /usr/local/bin/sway
+# All runtime/profile/screens/logs go to a private disposable directory. Only
+# the specific JSON output and source receipt are uploaded.
+dbus-run-session -- python3 - "$here/compat" "$out" <<'PY'
+import sys
+import subprocess
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[1])
+from atl_compat import Run
+
+with tempfile.TemporaryDirectory(prefix='atl-proprietary-native-') as workspace:
+    test = Run(workspace, workspace, 'fedora45-x86_64', '')
+    test.start_sway()
+    try:
+        result = subprocess.run([sys.executable, str(Path(sys.argv[1]) / 'proprietary_smoke.py'),
+                                 '--mode', 'atl', '--out', str(Path(sys.argv[2]) / 'proprietary-metrics.json')],
+                                env=test.env, timeout=180)
+    finally:
+        test.sway.terminate()
+        test.sway.wait(10)
+    sys.exit(result.returncode)
+PY

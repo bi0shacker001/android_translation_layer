@@ -174,3 +174,12 @@ artifacts. No real vault, credential, account, sync, remote session or
 service action is used. A recognized local vault setup control may be
 clicked to observe navigation only; no permissions are granted and no vault
 is configured. Failure observations are not release qualification.
+
+To avoid rebuilding an unchanged runtime merely to check a proprietary app,
+`ATL proprietary native smoke` can reuse a completed native Fedora test RPM
+from a specified run and source SHA. The workflow reads the run provenance,
+checks out the exact harness revision, refuses any differencing runtime or
+packaging source outside its test/documentation allowlist, verifies the RPM
+artifact's internal source revision and checksum, and runs in a separate
+Fedora container with no publishing permissions. Only generic metrics and
+harness/runtime provenance are uploaded.
