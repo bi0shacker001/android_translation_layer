@@ -308,3 +308,24 @@ launch/interaction failures and actual native tests before extending APIs
 speculatively. The API 34 JobParameters accessor is
 `getJobNamespace()`, and the API 33 PackageInfoFlags superclass is
 `PackageManager.Flags`; both ABI details are now retained.
+
+The 331f363 corrected candidate removes Java lambdas from the runtime
+implementation after native Fedora and Alpine's old dx compiler reported
+`invalid opcode ba (invokedynamic requires --min-sdk-version >= 26)`.
+The replacement preserves scope and callback behavior. Java-8 compile
+and bytecode checks of the affected classes show no invokedynamic and the
+controlled namespace logic regression still passes. Native build/retest
+was dispatched on the corrected source.
+
+AOSP artifact 18446506053 from that candidate (SHA-256
+`f022dfd02a716de518ac971bf4bcec63f31b0ecdace9d8e21e228bea3d2cc6aa`)
+passes the ten portable checks and shows the nested colored display list:
+blue parent 120×70 at (24,325), pink child 60×40 at (59,340), exact
+35×15 relative offset. Aurora Next and Obsidian's initial visible
+window remain reproducible. This time the exact Droid-ify APK produced
+a stock Android RuntimeException in Cache.ensureCacheDir after notification
+permission denial and showed the launcher despite a residual process.
+The earlier AOSP run's identical app APK did successfully navigate the
+Updates tab. This is a reference-app intermittent failure, so do not
+attribute it to ATL. The comparator now checks actual window ownership
+and observed fatal exceptions, not merely PID survival.

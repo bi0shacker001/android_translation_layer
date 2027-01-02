@@ -1,11 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import unittest
-from differential import parse_ocr, redact_trace, parse_portable, parse_android_label, reference_anr
+from differential import android_foreground, parse_ocr, redact_trace, parse_portable, parse_android_label, reference_anr
 
 HEADER = 'left\ttop\twidth\theight\tconf\ttext\n'
 
 
 class DifferentialTest(unittest.TestCase):
+    def test_foreground_not_residual_process(self):
+        self.assertTrue(android_foreground('mCurrentFocus=Window{123 u0 com.example/.Main}', 'com.example'))
+        self.assertFalse(android_foreground('mCurrentFocus=Window{123 u0 com.example.other/.Main}', 'com.example'))
+        self.assertFalse(android_foreground('mCurrentFocus=Window{123 u0 com.android.launcher/.Home}\nmFocusedApp=com.example/.Main', 'com.example'))
+
     def test_label_is_unique_and_confident(self):
         self.assertEqual(parse_ocr(HEADER + '10\t20\t40\t12\t95\tNext\n', 'Next'), (30, 26))
         self.assertIsNone(parse_ocr(HEADER + '10\t20\t40\t12\t40\tNext\n', 'Next'))

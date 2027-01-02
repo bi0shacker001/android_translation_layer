@@ -177,6 +177,16 @@ def atl_window(pid, env):
     return visit(tree)
 
 
+def android_foreground(raw, package):
+    """The process may survive or restart in the background after a crash."""
+    return any(re.search(r"(?<![\w.])" + re.escape(package) + r"/", row)
+               for row in raw.splitlines() if "mCurrentFocus=" in row)
+
+
+def android_window(adb, package):
+    return android_foreground(text(adb + ['shell', 'dumpsys', 'window'], check=False), package)
+
+
 def android_pid(adb, package):
     return text(adb + ['shell', 'pidof', package], check=False).strip().split()
 
@@ -248,6 +258,12 @@ def capture_case(mode, adb, env, fixtures, out, fixture):
             if mode == 'android' and reference_anr(ui, ocr):
                 result['reference_system_overlay'] = True
                 raise RuntimeError('reference system ANR obscures app interaction')
+            if mode == 'android':
+                result['window_observed'] = android_window(adb, package)
+                if not result['window_observed']:
+                    raise RuntimeError('reference app does not own the focused window')
+            else:
+                result['window_observed'] = True
             point = parse_android_label(ui, action, {package}) if ui else None
             if point is not None:
                 result['input_method'] = 'Android accessibility hierarchy'
@@ -272,6 +288,12 @@ def capture_case(mode, adb, env, fixtures, out, fixture):
                 after = out / (package + '-after.png')
                 result['after_size'], after_ocr = capture(after, mode, adb, local_env)
                 result['action_label_after'] = parse_ocr(after_ocr, action) is not None
+                if mode == 'android':
+                    result['window_after_input'] = android_window(adb, package)
+                else:
+                    result['window_after_input'] = atl_window(p.pid, local_env)
+                if not result['window_after_input']:
+                    result['error'] = 'app no longer owns the focused window after input'
                 from PIL import Image, ImageChops
                 with Image.open(before) as a, Image.open(after) as b:
                     result['changed_pixels'] = (a.size != b.size or
@@ -296,6 +318,9 @@ def capture_case(mode, adb, env, fixtures, out, fixture):
                         p.wait(5)
                 raw = trace.read_bytes().decode('utf-8', errors='replace') if trace.exists() else ''
             (out / (package + '-trace.txt')).write_text(redact_trace(raw))
+            if mode == 'android' and re.search(r'FATAL EXCEPTION|Fatal signal', raw):
+                result['process_crash_observed'] = True
+                result.setdefault('error', 'Android reference app process crash observed')
             if portable:
                 checks = parse_portable(raw)
                 result['portable_checks'] = checks
