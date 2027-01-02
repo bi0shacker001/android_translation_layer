@@ -1,4 +1,4 @@
-name: ATL proprietary native smoke
+name: ATL native paired smoke
 on:
   workflow_dispatch:
     inputs:
@@ -14,6 +14,16 @@ on:
         description: Exact source SHA of the already-built native Fedora RPM
         required: true
         type: string
+      fixture_run_id:
+        description: Optional original paired-run fixture artifact
+        required: false
+        type: string
+        default: ''
+      fixture_sha:
+        description: Exact source SHA of the original fixture artifact
+        required: false
+        type: string
+        default: ''
 permissions:
   contents: read
   actions: read
@@ -34,6 +44,8 @@ jobs:
           SOURCE_REF: ${{ inputs.source_ref }}
           RUNTIME_RUN: ${{ inputs.runtime_run_id }}
           RUNTIME_SHA: ${{ inputs.runtime_sha }}
+          FIXTURE_RUN: ${{ inputs.fixture_run_id }}
+          FIXTURE_SHA: ${{ inputs.fixture_sha }}
         run: |
           set -euo pipefail
           [[ "$SOURCE_REF" =~ ^[0-9a-f]{40}$ && "$RUNTIME_SHA" =~ ^[0-9a-f]{40}$ && "$RUNTIME_RUN" =~ ^[0-9]+$ ]]
@@ -43,6 +55,12 @@ jobs:
           # Only test/workflow and parity-record edits may differ. Any runtime
           # code or packaging difference invalidates RPM reuse.
           git diff --exit-code "$RUNTIME_SHA" HEAD -- . ':!.github/atl/tests' ':!.github/workflows/atl-fedora.yml' ':!.github/workflows/atl-proprietary-native.yml' ':!doc/ParityStatus.md'
+          if [ -n "$FIXTURE_RUN" ] || [ -n "$FIXTURE_SHA" ]; then
+            [[ "$FIXTURE_RUN" =~ ^[0-9]+$ && "$FIXTURE_SHA" =~ ^[0-9a-f]{40}$ ]]
+            test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FIXTURE_RUN" --jq .head_sha)" = "$FIXTURE_SHA"
+            git fetch --no-tags --depth=1 origin "$FIXTURE_SHA"
+            git diff --exit-code "$FIXTURE_SHA" HEAD -- .github/atl/tests/atl-probe .github/atl/tests/build-fixtures.sh .github/atl/tests/compat/fixtures.txt tools/fixtures/package-installer
+          fi
           echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   native-proprietary:
@@ -63,7 +81,34 @@ jobs:
           path: rpm
           run-id: ${{ inputs.runtime_run_id }}
           github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: inputs.fixture_run_id != ''
+        with:
+          name: atl-test-fixtures
+          path: fixtures
+          run-id: ${{ inputs.fixture_run_id }}
+          github-token: ${{ github.token }}
+      - name: Observe exact open-source paired fixtures
+        if: inputs.fixture_run_id != ''
+        env:
+          RUNTIME_SHA: ${{ inputs.runtime_sha }}
+          HARNESS_SHA: ${{ needs.resolve.outputs.revision }}
+          FIXTURE_SHA: ${{ inputs.fixture_sha }}
+          FIXTURE_RUN: ${{ inputs.fixture_run_id }}
+        run: |
+          set -euo pipefail
+          test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)" = "$HARNESS_SHA"
+          mkdir -p paired-evidence
+          printf 'harness_source=%s\nfixture_run=%s\nfixture_source=%s\n' "$HARNESS_SHA" "$FIXTURE_RUN" "$FIXTURE_SHA" > paired-evidence/fixture-provenance.txt
+          bash .github/atl/tests/run-proprietary-fedora.sh "$PWD/rpm" "$RUNTIME_SHA" "$PWD/paired-evidence" "$PWD/fixtures"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && inputs.fixture_run_id != ''
+        with:
+          name: atl-native-paired-evidence
+          path: paired-evidence/
+          if-no-files-found: error
       - name: Observe first-party Obsidian local startup
+        if: inputs.fixture_run_id == ''
         env:
           RUNTIME_SHA: ${{ inputs.runtime_sha }}
           HARNESS_SHA: ${{ needs.resolve.outputs.revision }}
@@ -74,7 +119,7 @@ jobs:
           printf 'harness_source=%s\n' "$HARNESS_SHA" > proprietary-evidence/harness-provenance.txt
           bash .github/atl/tests/run-proprietary-fedora.sh "$PWD/rpm" "$RUNTIME_SHA" "$PWD/proprietary-evidence"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
+        if: always() && inputs.fixture_run_id == ''
         with:
           name: atl-proprietary-native-metrics
           path: |

@@ -7,6 +7,7 @@ test -f /.dockerenv
 rpm_dir=${1:?qualified RPM artifact directory}
 rpm_source=${2:?exact RPM source commit}
 out=${3:?metrics directory}
+fixtures=${4:-}
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$out"
 test "$(cat "$rpm_dir/source-revision.txt")" = "$rpm_source"
@@ -20,7 +21,7 @@ dnf -y install --setopt=install_weak_deps=False \
 install -m 0755 "$(command -v sway)" /usr/local/bin/sway
 # All runtime/profile/screens/logs go to a private disposable directory. Only
 # the specific JSON output and source receipt are uploaded.
-dbus-run-session -- python3 - "$here/compat" "$out" <<'PY'
+dbus-run-session -- python3 - "$here/compat" "$out" "$fixtures" <<'PY'
 import sys
 import subprocess
 import tempfile
@@ -33,9 +34,15 @@ with tempfile.TemporaryDirectory(prefix='atl-proprietary-native-') as workspace:
     test = Run(workspace, workspace, 'fedora45-x86_64', '')
     test.start_sway()
     try:
-        result = subprocess.run([sys.executable, str(Path(sys.argv[1]) / 'proprietary_smoke.py'),
-                                 '--mode', 'atl', '--out', str(Path(sys.argv[2]) / 'proprietary-metrics.json')],
-                                env=test.env, timeout=180)
+        if sys.argv[3]:
+            args = ['differential.py', '--mode', 'atl', '--fixtures', sys.argv[3], '--out', sys.argv[2]]
+            timeout = 300
+        else:
+            args = ['proprietary_smoke.py', '--mode', 'atl', '--out',
+                    str(Path(sys.argv[2]) / 'proprietary-metrics.json')]
+            timeout = 180
+        result = subprocess.run([sys.executable, str(Path(sys.argv[1]) / args[0]), *args[1:]],
+                                env=test.env, timeout=timeout)
     finally:
         test.sway.terminate()
         test.sway.wait(10)
