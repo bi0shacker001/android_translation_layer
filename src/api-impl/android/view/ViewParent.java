@@ -3,6 +3,11 @@ package android.view;
 public interface ViewParent {
 	public abstract ViewParent getParent();
 
+	// Android API 33 nearest-ancestor dispatcher lookup.
+	default android.window.OnBackInvokedDispatcher findOnBackInvokedDispatcherForChild(View child, View requester) {
+		return null;
+	}
+
 	public boolean isLayoutRequested();
 
 	public void requestDisallowInterceptTouchEvent(boolean disallowIntercept);

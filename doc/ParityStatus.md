@@ -441,3 +441,14 @@ The helper is test-only, compiled with the official Wayland scanner and
 strict C warnings; a non-CI invocation refuses before display connection.
 Native input success still requires actual app callback/pixel/navigation
 evidence, not merely a sent protocol event.
+
+The initial attached-view check was too strict on stock Android: the
+public contract is nearest-ancestor dispatcher lookup, not identity
+with Activity.getOnBackInvokedDispatcher. AOSP's View forwards through
+ViewParent.findOnBackInvokedDispatcherForChild, and ViewGroup forwards
+to its parent. ATL now follows the same overridable ancestor route,
+with its owning decor root supplying the window dispatcher. The fixture
+tests a settled attached view finding a dispatcher, a detached view
+without an ancestor returning null, and a detached child with an
+explicit ancestor-supplied dispatcher finding that dispatcher. No
+context-only or app-specific fallback is used.

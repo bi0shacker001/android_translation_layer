@@ -18,6 +18,13 @@ import java.util.Iterator;
 import java.util.Objects;
 
 public class ViewGroup extends View implements ViewParent, ViewManager {
+
+	@Override
+	public android.window.OnBackInvokedDispatcher findOnBackInvokedDispatcherForChild(View child, View requester) {
+		ViewParent parent = getParent();
+		return parent != null ? parent.findOnBackInvokedDispatcherForChild(this, requester)
+		                      : getWindowBackDispatcher();
+	}
 	/* clang-format off */
 	static final int FLAG_CLIP_CHILDREN        = (1 << 0);
 	static final int FLAG_INVALIDATE_REQUIRED  = (1 << 2);

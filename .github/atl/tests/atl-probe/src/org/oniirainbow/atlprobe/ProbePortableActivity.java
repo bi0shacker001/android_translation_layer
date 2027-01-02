@@ -200,6 +200,7 @@ public class ProbePortableActivity extends Activity {
 			@Override
 			public void run() {
 				reportLayout();
+				reportViewDispatcher();
 			}
 		}, 5000);
 	}
@@ -212,19 +213,37 @@ public class ProbePortableActivity extends Activity {
 		// the clipboard alongside a real input event; no host clipboard is retained.
 	}
 
+	private void reportViewDispatcher() {
+		if (Build.VERSION.SDK_INT < 33)
+			return;
+		check("back_view_dispatcher", new Check() {
+			@Override
+			public boolean run() {
+				final OnBackInvokedDispatcher supplied = getOnBackInvokedDispatcher();
+				LinearLayout customAncestor = new LinearLayout(ProbePortableActivity.this) {
+					@Override
+					public OnBackInvokedDispatcher findOnBackInvokedDispatcherForChild(View child, View requester) {
+						return supplied;
+					}
+				};
+				View detachedChild = new View(ProbePortableActivity.this);
+				boolean detachedNull = detachedChild.findOnBackInvokedDispatcher() == null;
+				customAncestor.addView(detachedChild);
+				boolean attached = input.isAttachedToWindow();
+				boolean found = input.findOnBackInvokedDispatcher() != null;
+				boolean ancestorFound = detachedChild.findOnBackInvokedDispatcher() == supplied;
+				report("back_view_detail", "INFO", "attached=" + attached + " owner=" + found
+						+ " detachedNull=" + detachedNull + " ancestor=" + ancestorFound);
+				return attached && found && detachedNull && ancestorFound;
+			}
+		});
+	}
+
 	private void reportLayout() {
 		if (layoutReported)
 			return;
 		layoutReported = true;
-		if (Build.VERSION.SDK_INT >= 33)
-			check("back_view_dispatcher", new Check() {
-				@Override
-				public boolean run() {
-					return input.isAttachedToWindow()
-							&& input.findOnBackInvokedDispatcher() == getOnBackInvokedDispatcher()
-							&& new View(ProbePortableActivity.this).findOnBackInvokedDispatcher() == null;
-				}
-			});
+
 		check("layout", new Check() {
 			@Override
 			public boolean run() throws Exception {

@@ -73,7 +73,7 @@ def parse_portable(raw):
         if not match:
             continue
         key, status, detail = match.groups()
-        if key not in {'environment', 'parcel', 'typed_parcelable', 'job_namespaces', 'package_info_flags', 'periodic_flex', 'button_style', 'color_long', 'webview_loader', 'back_view_dispatcher', 'back_registered', 'back_overlay', 'back_default', 'private_file', 'render_node_public', 'resume',
+        if key not in {'environment', 'parcel', 'typed_parcelable', 'job_namespaces', 'package_info_flags', 'periodic_flex', 'button_style', 'color_long', 'webview_loader', 'back_view_dispatcher', 'back_view_detail', 'back_registered', 'back_overlay', 'back_default', 'private_file', 'render_node_public', 'resume',
                        'layout', 'input', 'clipboard'}:
             continue
         checks[key] = {'status': status, 'detail': detail[:250]}

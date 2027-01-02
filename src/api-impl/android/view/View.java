@@ -2329,10 +2329,15 @@ public class View implements Drawable.Callback {
 		windowBackDispatcher = dispatcher;
 	}
 
-	public android.window.OnBackInvokedDispatcher findOnBackInvokedDispatcher() {
-		if (!isAttachedToWindow())
-			return null;
-		return getRootView().windowBackDispatcher;
+	android.window.OnBackInvokedDispatcher getWindowBackDispatcher() {
+		return windowBackDispatcher;
+	}
+
+	public final android.window.OnBackInvokedDispatcher findOnBackInvokedDispatcher() {
+		ViewParent parent = getParent();
+		if (parent != null)
+			return parent.findOnBackInvokedDispatcherForChild(this, this);
+		return getWindowBackDispatcher();
 	}
 
 	public View getRootView() {
