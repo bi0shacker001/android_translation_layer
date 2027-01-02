@@ -9,9 +9,19 @@ public class JobParameters implements Parcelable {
 	public static final Creator<JobParameters> CREATOR = null;
 
 	JobInfo jobInfo;
+	final JobScheduler scheduler;
 
-	JobParameters(JobInfo jobInfo) {
+	JobParameters(JobInfo jobInfo, JobScheduler scheduler) {
+		this.scheduler = scheduler;
 		this.jobInfo = jobInfo;
+	}
+
+	public String getNamespace() {
+		return scheduler.getNamespace();
+	}
+
+	public int getJobId() {
+		return jobInfo.getId();
 	}
 
 	public PersistableBundle getExtras() {

@@ -89,6 +89,20 @@ public class ProbePortableActivity extends Activity {
 				}
 			}
 		});
+		if (Build.VERSION.SDK_INT >= 34)
+			check("job_namespaces", new Check() {
+				@Override
+				public boolean run() {
+					return ProbeModernServices.jobNamespaces(ProbePortableActivity.this);
+				}
+			});
+		if (Build.VERSION.SDK_INT >= 33)
+			check("package_info_flags", new Check() {
+				@Override
+				public boolean run() throws Exception {
+					return ProbeModernServices.packageFlags(ProbePortableActivity.this);
+				}
+			});
 		if (Build.VERSION.SDK_INT >= 33)
 			check("typed_parcelable", new Check() {
 				@Override

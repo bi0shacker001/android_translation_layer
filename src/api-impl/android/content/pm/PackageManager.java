@@ -58,6 +58,45 @@ public class PackageManager {
 
 	private final static String TAG = "PackageManager";
 
+	/** API 33 typed flags, preserving the Android long value (AOSP android-15.0.0_r1). */
+	public static final class PackageInfoFlags {
+		private final long value;
+
+		private PackageInfoFlags(long value) {
+			this.value = value;
+		}
+
+		public static PackageInfoFlags of(long value) {
+			return new PackageInfoFlags(value);
+		}
+
+		public long getValue() {
+			return value;
+		}
+	}
+
+	private static int legacyPackageFlags(PackageInfoFlags flags) {
+		long value = Objects.requireNonNull(flags).getValue();
+		// The current package parser/registry stores Android's legacy 32-bit mask.
+		// Do not silently discard newer high-bit flags or pretend they are supported.
+		if ((value & ~0xffffffffL) != 0)
+			throw new IllegalArgumentException("Package flags outside the supported 32-bit mask");
+		return (int) value;
+	}
+
+	public PackageInfo getPackageInfo(String packageName, PackageInfoFlags flags) throws NameNotFoundException {
+		return getPackageInfo(packageName, legacyPackageFlags(flags));
+	}
+
+	public List<PackageInfo> getInstalledPackages(PackageInfoFlags flags) {
+		return getInstalledPackages(legacyPackageFlags(flags));
+	}
+
+	public PackageInfo getPackageArchiveInfo(String archiveFilePath, PackageInfoFlags flags) {
+		return getPackageArchiveInfo(archiveFilePath, legacyPackageFlags(flags));
+	}
+
+
 	/**
 	 * This exception is thrown when a given package, application, or component
 	 * name cannot be found.

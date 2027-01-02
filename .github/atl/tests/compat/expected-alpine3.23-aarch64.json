@@ -59,6 +59,8 @@
   "probe.profile_user_profiles": "pass",
   "probe.provider_query": "pass",
   "probe.typed_parcelable": "pass",
+  "probe.job_namespaces": "pass",
+  "probe.package_info_flags": "pass",
   "probe.render_node_bounds": "pass",
   "probe.resource_newer_version_only": "pass",
   "probe.sensors_accelerometer": "pass",

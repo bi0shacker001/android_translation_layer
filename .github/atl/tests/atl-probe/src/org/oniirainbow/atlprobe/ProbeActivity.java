@@ -176,6 +176,17 @@ public class ProbeActivity extends Activity {
 			}
 		});
 
+		check("job_namespaces", new Check() {
+			public String run() {
+				return ProbeModernServices.jobNamespaces(ProbeActivity.this) ? "isolated namespaces" : "FAIL:namespace separation";
+			}
+		});
+		check("package_info_flags", new Check() {
+			public String run() throws Exception {
+				return ProbeModernServices.packageFlags(ProbeActivity.this) ? "typed package flags" : "FAIL:typed flag query";
+			}
+		});
+
 		check("typed_parcelable", new Check() {
 			public String run() {
 				return ProbeTypedParcelable.check() ? "typed Bundle and Intent lookup" : "FAIL:typed Parcelable semantics";

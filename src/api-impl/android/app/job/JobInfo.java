@@ -17,6 +17,18 @@ public class JobInfo {
 
 	public JobInfo() {}
 
+	// Each scheduled occurrence owns its own running state, even when an
+	// application reuses one JobInfo object in multiple namespaces.
+	JobInfo(JobInfo source) {
+		service = source.service;
+		initialBackoffMillis = source.initialBackoffMillis;
+		backoffPolicy = source.backoffPolicy;
+		extras = source.extras;
+		periodicMillis = source.periodicMillis;
+		id = source.id;
+		minLatencyMillis = source.minLatencyMillis;
+	}
+
 	public ComponentName getService() {
 		return service;
 	}

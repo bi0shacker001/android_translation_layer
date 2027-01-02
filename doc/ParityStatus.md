@@ -221,3 +221,39 @@ and adjacent BaseBundle and Intent implementations are the source behavior
 reference (Apache-2.0). This change does not rely on proprietary app
 internals. Native qualification and exact app retest are required before
 claiming compatibility.
+
+Exact native pair run 53247247708, artifact 18444114908, checksum
+`6de88f9106a58bb5b62dc6e9e6a00a97264f358fe1fd7dfb4b5c4d9a72ec9490`
+used the Fedora runtime at `166a005dab479c1ae7684bfd157a7a318021f167`
+and original exact fixture artifact at run 53245651790 (source
+`187257d738112bca310d27c7f540fb50eca83600`). All APK hashes, API and ABI
+match the plain AOSP pair. Aurora exited with missing
+`JobScheduler.forNamespace(String)`, Droid-ify with missing
+`PackageManager.PackageInfoFlags`, before a visible window. The portable
+probe passed parcel, private file, resume and layout but failed public
+`android.graphics.RenderNode` class resolution. Its native screenshot
+showed a low-contrast Check label (near-white on white), so no click
+occurred; neither input nor clipboard is verified by that native run.
+
+The AOSP proprietary reference retry 53247127454, artifact 18445536725
+(checksum `8d3ce71334687ea9678d772de4de8f1b9c2bd2d13da7e1bea28fc5f31cbdddbf`)
+verified the exact publisher APK, signature and explicit launcher,
+then observed a live, focused nonblank 1280×800 window. No recognized
+local setup control was clicked. This establishes that the earlier
+Android launch failure was in the implicit launcher harness.
+
+The JobScheduler change implements API-34 namespace-scoped scheduling,
+lookup and cancellation instead of a scheduler alias, with completion
+routed to the original namespace and per-occurrence running state.
+Its reference is AOSP android-15.0.0_r1's
+apex/jobscheduler/framework/java/android/app/job/JobScheduler.java.
+The PackageInfoFlags change preserves the full long mask and implements
+legacy-supported package info, installed packages and archive queries.
+Upper 32-bit query flags are explicitly rejected until the current
+integer-based parser/registry learns their semantics; no silent
+truncation. See AOSP android-15.0.0_r1
+core/java/android/content/pm/PackageManager.java for the API contract.
+The portable probe and native compatibility gates test namespace
+same-ID isolation and cancellation, long flag round-trip and equivalent
+legacy/typed package lookup. Native/store retests are required before
+calling them compatible.
