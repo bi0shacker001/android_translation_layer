@@ -16,7 +16,7 @@ public class JobParameters implements Parcelable {
 		this.jobInfo = jobInfo;
 	}
 
-	public String getNamespace() {
+	public String getJobNamespace() {
 		return scheduler.getNamespace();
 	}
 

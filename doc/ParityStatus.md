@@ -269,3 +269,42 @@ and position contract. The remaining public RenderNode transform/property
 surface and full Android renderer semantics are not claimed. Reference:
 AOSP android-15.0.0_r1 graphics/java/android/graphics/{RenderNode,
 RecordingCanvas,Canvas}.java (Apache-2.0).
+
+### Verified visual results and follow-on API inventory
+
+Native Fedora artifact 18443684710 from run 53244590673, source
+`166a005dab479c1ae7684bfd157a7a318021f167` (checksum
+`2564e470fe5399b91b50fa4e555861537efb7cebb0fa43b0c145a476c5d01ca1`),
+contains actual Aurora Store 4.8.4 Welcome screenshot at the default ATL
+SDK: the six rows are distinctly separated, matching the AOSP reference
+instead of the reported overlap. This verifies the legacy RenderNode bounds
+fix in an installed runtime. The default-SDK Droid-ify screenshot shows its
+catalog but still has merged tab labels, thick card/toolbar borders and
+low-contrast text. These are visual discrepancies, not qualified parity.
+The API-35 startup comparison remains a separate, stricter test.
+
+The portable typed Parcelable check passed on stock AOSP API 35
+(artifact 18445048013, checksum
+`1e763e1697170cae6ce0d0cbea8801f4bb4580531179b1f23252edf3f7755fa8`).
+The following reference check also passed the real same-ID job namespace
+isolation/cancel and package flag queries (artifact 18444534787, checksum
+`443744d0df36cb0f56c29c3c82c7930c4f5f2e6c4ca32d2e60844bc930890d70`).
+Native results for these revised fixtures are pending.
+
+A linkage inventory compared the actual framework DEX in native RPM
+artifact 18443749297 (exact source `166a005dab479c1ae7684bfd157a7a318021f167`)
+to official Android SDK 35 stub classfiles. Selected unmatched direct
+public method descriptor counts: Bundle 10/71, Intent 42/137,
+PackageManager 83/160, JobScheduler 7/13, JobInfo.Builder 16/30,
+JobParameters 14/17, Canvas 49/116, WebView 112/151.
+Public RenderNode and RecordingCanvas were entirely absent.
+SDK classfile names absent in this particular ATL framework jar:
+android.os 73/143, android.content.pm 38/70, android.app.job 2/9,
+android.graphics 92/197, android.webkit 42/60.
+These are baseline linkage observations, not percentage parity:
+other runtime jars or inherited definitions may supply some signatures,
+and present methods can still be incomplete/stubs. Prioritize observed
+launch/interaction failures and actual native tests before extending APIs
+speculatively. The API 34 JobParameters accessor is
+`getJobNamespace()`, and the API 33 PackageInfoFlags superclass is
+`PackageManager.Flags`; both ABI details are now retained.
