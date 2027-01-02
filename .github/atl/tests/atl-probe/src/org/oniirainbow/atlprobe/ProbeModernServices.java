@@ -44,6 +44,15 @@ final class ProbeModernServices {
 		}
 	}
 
+	static boolean periodicFlex(Context context) {
+		ComponentName service = new ComponentName(context, ProbeJobService.class);
+		JobInfo clamped = new JobInfo.Builder(13, service).setPeriodic(120000, 30000).build();
+		JobInfo fraction = new JobInfo.Builder(14, service).setPeriodic(7200000, 100).build();
+		return JobInfo.getMinPeriodMillis() == 900000 && JobInfo.getMinFlexMillis() == 300000
+				&& clamped.isPeriodic() && clamped.getIntervalMillis() == 900000
+				&& clamped.getFlexMillis() == 300000 && fraction.getFlexMillis() == 360000;
+	}
+
 	static boolean packageFlags(Context context) throws Exception {
 		PackageManager manager = context.getPackageManager();
 		PackageManager.PackageInfoFlags flags = PackageManager.PackageInfoFlags.of(PackageManager.GET_ACTIVITIES);

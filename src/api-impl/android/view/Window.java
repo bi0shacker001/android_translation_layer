@@ -57,6 +57,11 @@ public class Window {
 	public void setFlags(int flags, int mask) {}
 	public void clearFlags(int flags) {}
 
+	public android.window.OnBackInvokedDispatcher getOnBackInvokedDispatcher() {
+		return callback instanceof android.app.Activity
+		       ? ((android.app.Activity) callback).getOnBackInvokedDispatcher() : null;
+	}
+
 	public final Callback getCallback() {
 		return this.callback;
 	}

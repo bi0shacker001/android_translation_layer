@@ -130,7 +130,8 @@ static void activity_update_current(JNIEnv *env)
 		if ((*env)->ExceptionCheck(env))
 			(*env)->ExceptionDescribe(env);
 
-		if (g_list_length(activity_backlog) > 1 || _CACHED_METHOD(Activity__onBackPressed) != current_activity_on_back_pressed_method_id) {
+		if (J__Activity__hasBackInvokedCallbacks(env, activity_current) ||
+		    g_list_length(activity_backlog) > 1 || _CACHED_METHOD(Activity__onBackPressed) != current_activity_on_back_pressed_method_id) {
 			back_button_set_sensitive(true);
 		} else {
 			back_button_set_sensitive(false);
@@ -153,6 +154,16 @@ void current_activity_back_pressed(void)
 {
 	JNIEnv *env = get_jni_env();
 
+	if (!activity_current)
+		return;
+	jboolean handled = J__Activity__dispatchBackInvoked(env, activity_current);
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionDescribe(env);
+		return;
+	}
+	if (handled)
+		return;
+
 	jclass current_activity_class = (*env)->GetObjectClass(env, activity_current);
 	jmethodID current_activity_on_back_pressed_method_id = (*env)->GetMethodID(env, current_activity_class, "onBackPressed", "()V");
 	if ((*env)->ExceptionCheck(env))
@@ -166,6 +177,12 @@ void current_activity_back_pressed(void)
 	} else {
 		back_button_set_sensitive(false);
 	}
+}
+
+JNIEXPORT void JNICALL Java_android_app_Activity_nativeBackCallbacksChanged(JNIEnv *env, jobject this)
+{
+	if (activity_current && (*env)->IsSameObject(env, activity_current, this))
+		activity_update_current(env);
 }
 
 void activity_close_all(void)

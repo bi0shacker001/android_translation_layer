@@ -11,6 +11,7 @@ public class JobInfo {
 	int backoffPolicy;
 	private PersistableBundle extras;
 	long periodicMillis;
+	long flexMillis;
 	private int id;
 	boolean running;
 	long minLatencyMillis;
@@ -25,6 +26,7 @@ public class JobInfo {
 		backoffPolicy = source.backoffPolicy;
 		extras = source.extras;
 		periodicMillis = source.periodicMillis;
+		flexMillis = source.flexMillis;
 		id = source.id;
 		minLatencyMillis = source.minLatencyMillis;
 	}
@@ -41,8 +43,25 @@ public class JobInfo {
 		return id;
 	}
 
+	// Android JobInfo's public minimum interval and flex contract.
 	public static long getMinPeriodMillis() {
-		return 1000;
+		return 15 * 60 * 1000L;
+	}
+
+	public static long getMinFlexMillis() {
+		return 5 * 60 * 1000L;
+	}
+
+	public boolean isPeriodic() {
+		return periodicMillis != 0;
+	}
+
+	public long getIntervalMillis() {
+		return periodicMillis;
+	}
+
+	public long getFlexMillis() {
+		return flexMillis;
 	}
 
 	public String toString() {
@@ -86,8 +105,15 @@ public class JobInfo {
 			return this;
 		}
 
-		public Builder setPeriodic(long dummy) {
-			jobInfo.periodicMillis = dummy;
+		public Builder setPeriodic(long intervalMillis) {
+			return setPeriodic(intervalMillis, intervalMillis);
+		}
+
+		public Builder setPeriodic(long intervalMillis, long flexMillis) {
+			long interval = Math.max(getMinPeriodMillis(), intervalMillis);
+			long minimumFlex = Math.max(getMinFlexMillis(), interval / 20);
+			jobInfo.periodicMillis = interval;
+			jobInfo.flexMillis = Math.max(minimumFlex, flexMillis);
 			return this;
 		}
 

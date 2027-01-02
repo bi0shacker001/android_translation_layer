@@ -329,3 +329,32 @@ The earlier AOSP run's identical app APK did successfully navigate the
 Updates tab. This is a reference-app intermittent failure, so do not
 attribute it to ATL. The comparator now checks actual window ownership
 and observed fatal exceptions, not merely PID survival.
+
+Corrected native paired run 53250620486, artifact 18446403216
+(SHA-256 `85afc764c6388d24afe1d2a0564208838ce8d25e9f1262786c55bd3ff209734a`),
+used exact 331f363 native RPM and exact original fixture archive from
+53249044677. The portable app passed all eight startup checks, including
+the previously missing modern API families. Its actual rendered blue
+parent 120×70 at (24,178) and pink child 60×40 at (59,193) match the
+Android pixel counts (6000/2400), dimensions and relative offset (35×15).
+The Check button is still low contrast; no input callback/clipboard
+was observed on that native runtime. The real stores reached new
+startup barriers: Aurora missing Activity.getOnBackInvokedDispatcher,
+Droid-ify missing JobInfo.getMinFlexMillis. The previously observed
+linkage failures no longer appear.
+
+The next bounded fix wires an actual committed Back action through
+the Activity-owned API 33 callback dispatcher: priority/most-recent
+ordering, register/unregister, native titlebar sensitivity, and legacy
+fallback. Predictive gesture progress is not synthesized; the API 34
+callback/event types exist for app linkage. The portable probe registers
+overlay and default callbacks, then sends two actual Back actions and
+records their invocation. JobInfo now exposes AOSP's public 15-minute
+period and five-minute flex minima and periodic getter/clamping behavior.
+The Linux scheduler's full Android constraint enforcement is still a
+separate gap. Source contracts: AOSP Android 15 core/java/android/window/
+and apex/jobscheduler/framework/java/android/app/job/JobInfo.java.
+A controlled Java-8 test of the actual dispatcher covered overlay
+priority, same-priority recency, self-unregister and fallback; the actual
+JobInfo flex/minimum and namespace checks passed in JVM shims, and
+updated public probe source compiled against the official API 35 jar.

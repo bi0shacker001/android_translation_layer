@@ -31,6 +31,8 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.WindowManagerImpl;
+import android.window.ATLBackDispatcher;
+import android.window.OnBackInvokedDispatcher;
 import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
@@ -56,6 +58,27 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, La
 	List<Fragment> fragments = new ArrayList<>();
 	boolean destroyed = false;
 	private boolean finishing = false;
+	private final ATLBackDispatcher backDispatcher = new ATLBackDispatcher(new Runnable() {
+		@Override
+		public void run() {
+			nativeBackCallbacksChanged();
+		}
+	});
+	private native void nativeBackCallbacksChanged();
+
+	public OnBackInvokedDispatcher getOnBackInvokedDispatcher() {
+		return backDispatcher;
+	}
+
+	@Export
+	public boolean hasBackInvokedCallbacks() {
+		return backDispatcher.hasCallbacks();
+	}
+
+	@Export
+	public boolean dispatchBackInvoked() {
+		return backDispatcher.dispatch();
+	}
 
 	public static Activity internalCreateActivity(String className, long native_window, Intent intent) throws ReflectiveOperationException {
 		Activity activity = ATLLoadedApp.getPrimaryApplication().createActivity(className, intent);

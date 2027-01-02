@@ -15,6 +15,8 @@ import android.view.ViewTreeObserver;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -120,6 +122,19 @@ public class ProbePortableActivity extends Activity {
 			});
 		else
 			report("typed_parcelable", "SKIP", "API 33 required");
+		check("periodic_flex", new Check() {
+			@Override
+			public boolean run() {
+				return ProbeModernServices.periodicFlex(ProbePortableActivity.this);
+			}
+		});
+		if (Build.VERSION.SDK_INT >= 33)
+			check("back_registered", new Check() {
+				@Override
+				public boolean run() {
+					return registerBackProbe();
+				}
+			});
 		check("private_file", new Check() {
 			@Override
 			public boolean run() throws Exception {
@@ -186,6 +201,28 @@ public class ProbePortableActivity extends Activity {
 						&& b[1] >= a[1] + first.getHeight();
 			}
 		});
+	}
+
+	private boolean registerBackProbe() {
+		final OnBackInvokedDispatcher dispatcher = getOnBackInvokedDispatcher();
+		if (dispatcher == null)
+			return false;
+		dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, new OnBackInvokedCallback() {
+			@Override
+			public void onBackInvoked() {
+				report("back_default", "PASS", "default callback reached");
+				second.setText("Default back received");
+			}
+		});
+		dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, new OnBackInvokedCallback() {
+			@Override
+			public void onBackInvoked() {
+				report("back_overlay", "PASS", "overlay callback reached and removed");
+				second.setText("Overlay back received");
+				dispatcher.unregisterOnBackInvokedCallback(this);
+			}
+		});
+		return true;
 	}
 
 	private void testInput() {

@@ -71,7 +71,7 @@ def parse_portable(raw):
         if not match:
             continue
         key, status, detail = match.groups()
-        if key not in {'environment', 'parcel', 'typed_parcelable', 'job_namespaces', 'package_info_flags', 'private_file', 'render_node_public', 'resume',
+        if key not in {'environment', 'parcel', 'typed_parcelable', 'job_namespaces', 'package_info_flags', 'periodic_flex', 'back_registered', 'back_overlay', 'back_default', 'private_file', 'render_node_public', 'resume',
                        'layout', 'input', 'clipboard'}:
             continue
         checks[key] = {'status': status, 'detail': detail[:250]}
@@ -298,6 +298,18 @@ def capture_case(mode, adb, env, fixtures, out, fixture):
                 with Image.open(before) as a, Image.open(after) as b:
                     result['changed_pixels'] = (a.size != b.size or
                         ImageChops.difference(a.convert('RGB'), b.convert('RGB')).getbbox() is not None)
+            if portable and (android_window(adb, package) if mode == 'android' else atl_window(p.pid, local_env)):
+                # The probe registers known overlay/default callbacks. Exercise the actual
+                # Android committed Back key or native ATL titlebar Back button, twice.
+                # ATL's compositor resolution and titlebar location are fixed for this fixture.
+                for _ in range(2):
+                    if mode == 'android':
+                        run(adb + ['shell', 'input', 'keyevent', 'KEYCODE_BACK'])
+                    else:
+                        atl_click((24, 23), local_env)
+                    time.sleep(2)
+                result['back_input_sent'] = True
+                capture(out / (package + '-back.png'), mode, adb, local_env)
             result['alive'] = bool(android_pid(adb, package)) if mode == 'android' else p.poll() is None
         except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as exc:
             result['error'] = type(exc).__name__ + ': ' + str(exc)[:250]
@@ -327,7 +339,7 @@ def capture_case(mode, adb, env, fixtures, out, fixture):
                 environment = checks.get('environment', {}).get('detail', '')
                 if not ('SDK_INT=35' in environment and 'ABI=x86_64' in environment):
                     result['error'] = 'portable probe did not report the requested API/ABI'
-                if not {'parcel', 'typed_parcelable', 'job_namespaces', 'package_info_flags', 'private_file', 'render_node_public', 'resume', 'layout'} <= checks.keys():
+                if not {'parcel', 'typed_parcelable', 'job_namespaces', 'package_info_flags', 'periodic_flex', 'back_registered', 'private_file', 'render_node_public', 'resume', 'layout'} <= checks.keys():
                     result['error'] = 'portable probe did not report all startup checks'
 
     return result

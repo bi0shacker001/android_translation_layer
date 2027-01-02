@@ -176,6 +176,12 @@ public class ProbeActivity extends Activity {
 			}
 		});
 
+		check("periodic_flex", new Check() {
+			public String run() {
+				return ProbeModernServices.periodicFlex(ProbeActivity.this) ? "periodic minimum and flex" : "FAIL:periodic flex";
+			}
+		});
+
 		check("job_namespaces", new Check() {
 			public String run() {
 				return ProbeModernServices.jobNamespaces(ProbeActivity.this) ? "isolated namespaces" : "FAIL:namespace separation";
