@@ -77,6 +77,40 @@ def platform_symbols(raw):
     return sorted(result)[:30]
 
 
+
+def platform_crash(raw):
+    """Keep only bounded ATL-owned frame names and platform exception classes.
+
+    Never persist paths, addresses, exception messages, application frames,
+    proprietary library names, or raw trace lines.
+    """
+    signals = sorted(set(re.findall(r'Fatal signal (\d{1,2}) \(SIG[A-Z]+\)', raw)))
+    # Restrict the exception namespace and shape; no message or object data.
+    pending = set()
+    for operation, exception in re.findall(
+            r'JNI ([A-Za-z][A-Za-z0-9]{0,40}) called with pending exception '
+            r'((?:android|java|javax)\.[\w.$]+(?:Exception|Error))\b', raw):
+        pending.add(operation + ':' + exception)
+    frames = []
+    module_pattern = (
+        r'^\s*native:\s+#\d+\s+pc\s+[0-9a-fA-F]+\s+'
+        r'/usr/lib(?:64)?/onii-atl/'
+        r'(?:lib/java/dex/android_translation_layer/natives/(libtranslation_layer_main\.so)'
+        r'|lib/art/(libart\.so|libbase\.so)'
+        r'|bin/(android-translation-layer))'
+        r'(?:\s+\(offset [0-9a-f]+\))?\s+'
+        r'\(([A-Za-z_][A-Za-z0-9_]{0,150})(?:\+\d+)?\)\s*$'
+    )
+    for match in re.finditer(module_pattern, raw, re.M):
+        translation, runtime, executable, symbol = match.groups()
+        entry = (translation or runtime or executable) + ':' + symbol
+        if entry not in frames:
+            frames.append(entry)
+        if len(frames) == 20:
+            break
+    return {'signals': signals, 'pending_platform_exceptions': sorted(pending)[:10],
+            'owned_native_frames': frames}
+
 def launch_component(raw):
     """Accept only one matching package component from package-manager output."""
     matches = set(re.findall(r'^(' + re.escape(PACKAGE) + r'/[A-Za-z0-9_.$]+)$', raw, re.M))
@@ -263,6 +297,8 @@ def smoke(mode, serial):
                     raw = log.read_text(errors='replace')
             metrics['failure_categories'] = classify(raw)
             metrics['missing_platform_symbols'] = platform_symbols(raw)
+            if mode == 'atl':
+                metrics['platform_crash'] = platform_crash(raw)
     return metrics
 
 
