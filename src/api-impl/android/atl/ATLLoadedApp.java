@@ -231,7 +231,7 @@ public final class ATLLoadedApp {
 		intent.setComponent(new ComponentName(pkg.packageName, className));
 		activity.intent = intent;
 		Resources r = this.createDefaultResources();
-		activity.atl_attach_base_context(new ContextImpl(r, this, theme_res));
+		activity.atl_attach_base_context(ContextImpl.createActivityContext(r, this, theme_res));
 		if (label_res != 0) {
 			activity.setTitle(r.getText(label_res));
 		} else if (pkg.applicationInfo.labelRes != 0) {

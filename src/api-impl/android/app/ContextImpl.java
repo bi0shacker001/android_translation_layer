@@ -45,6 +45,7 @@ public final class ContextImpl extends Context {
 	private static final int ATL_FLAG_NO_CODE = 0x00000001;
 	private static final int ATL_FLAG_RESTRICTED = 0x00000002;
 	private static final int ATL_FLAG_PROTECTED_STORAGE = 0x00000004;
+	private static final int ATL_FLAG_UI_CONTEXT = 0x00000008;
 	private final static String TAG = "ContextImpl";
 	private final Resources resources;
 	private final ATLLoadedApp atl_loaded_app;
@@ -76,6 +77,10 @@ public final class ContextImpl extends Context {
 
 	public ContextImpl(Resources resources, ATLLoadedApp loadedApp, int themeResource) {
 		this(resources, loadedApp, themeResource, 0);
+	}
+
+	public static ContextImpl createActivityContext(Resources resources, ATLLoadedApp loadedApp, int themeResource) {
+		return new ContextImpl(resources, loadedApp, themeResource, ATL_FLAG_UI_CONTEXT);
 	}
 
 	private ContextImpl(Resources resources, ATLLoadedApp loadedApp, int themeResource, int flags) {
@@ -112,6 +117,11 @@ public final class ContextImpl extends Context {
 		if (mTheme != null) {
 			mTheme.applyStyle(resId, true);
 		}
+	}
+
+	@Override
+	public boolean isUiContext() {
+		return (atl_flags & ATL_FLAG_UI_CONTEXT) != 0;
 	}
 
 	@Override
@@ -446,12 +456,14 @@ public final class ContextImpl extends Context {
 		config.setTo(getResources().getConfiguration());
 		if (config_override != null)
 			config.updateFrom(config_override);
-		return this.atl_loaded_app.createContext(null, config, getTheme());
+		return new ContextImpl(this.atl_loaded_app.createResources(null, config),
+		                       this.atl_loaded_app, getTheme(), this.atl_flags);
 	}
 
 	@Override
 	public Context createDisplayContext(Display display) {
-		return new ContextImpl(getResources(), this.atl_loaded_app, getTheme(), this.atl_flags);
+		return new ContextImpl(getResources(), this.atl_loaded_app, getTheme(),
+		                       this.atl_flags & ~ATL_FLAG_UI_CONTEXT);
 	}
 
 	@Override

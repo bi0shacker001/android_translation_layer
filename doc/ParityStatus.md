@@ -552,3 +552,57 @@ is integrated into fixture CI. Public API probes cover actual color
 name/ID/readback, old white and private collision safety, plus gravity.
 Native package, full baseline, and paired actual app retest remain
 required before claiming this migration is qualified.
+
+Exact c35f66a1f27c279a8a3e8c9ad116d422cf28cd4b Fedora package artifact
+18451075412 (checksum
+`4f4f5a5d8ba9f9433f100e6f25c530adbba767cbcd8a2f42fa62d34b52f97b12`).
+Same signed public fixture SHA-256
+`02103059a3fdee4050157e3d90b803f1d6aa4c87f6c1b129336649ab6fb1e518`
+at API35/x86_64: stock reference 53259171085 artifact 18450865138
+(checksum `934c3a3d2e0fb6898cc4fcdf5c8969146d6e7c1a5b745bb88eec45f7bd2edfdc`)
+and native 53261012405 artifact 18449729182 (checksum
+`3b2d8d72806ff08a647f5127c1959950f823681ebf3cc3f803ac2436d45358bb`).
+All 21 checks pass on both runtimes, including actual menu toggles,
+system/public resource IDs and private collision safety, window gravity
+readback, actual button/clipboard/Back actions. Both raster snapshots
+have 6,000 blue, 2,400 pink and 3,200 green pixels with equal relative
+placement. Both real stores still fail API35 startup after advancing
+past the prior proven blockers: Aurora now lacks
+`android.content.Context.isUiContext()`; Droid-ify lacks
+`android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_PRESS_AND_HOLD`.
+Stock launches and actual input succeeded. Native ART then aborts on
+the pending linkage exception; neither real store visible at this API.
+
+Signed proprietary Obsidian 1.16.2 exact runtime retest 53261014515,
+artifact 18450693526 (checksum
+`d134802495300a39ee637e42c5141af14b32e003ff3ba7915da72831e7ab345f`),
+no longer fails on LayoutParams.gravity. It advances to missing public
+`WindowManager.LayoutParams.setFitInsetsTypes(int)` and subsequent ART
+CheckJNI SIGABRT in activity_start. It is still not a working app. ATL
+currently has no actual Android window-insets machinery: View
+getRootWindowInsets constructs an empty object, WindowInsets getInsets
+returns Insets.NONE for every type, builder setters ignore inset data,
+visibility is always false, and Window.setDecorFitsSystemWindows is
+a no-op. Implementing a real fit-inset policy needs platform-level
+integration of GTK/client geometry, IME and other inset types, not a
+fake method or a stored-only flag presented as complete support.
+No proprietary APK, screenshots, internal bytecode or raw logs were
+published or retained. Remaining API/linkage and inset work is deferred
+for a new qualified implementation pass rather than broad speculative
+changes.
+
+Bounded next two linkage fixes: Android 15 ContextImpl.isUiContext
+classifies Activity/window/system-UI as UI, and application/display
+contexts as non-UI; ContextWrapper delegates (unattached wrapper false).
+ATL now constructs actual Activity base ContextImpl instances with a
+UI flag, keeps it for configuration contexts and clears on display
+derived contexts. Application/service bases remain non-UI. No new
+window-context factory is claimed. Existing AccessibilityAction objects
+discarded both ID and label and all 15 existing constants had ID zero.
+The immutable action values now use the existing official resource IDs,
+store a real ID/label, and compare/hash by ID as AOSP does; press-and-hold
+has 0x0102004a. Addition is metadata/ABI only: AccessibilityNodeInfo
+obtain and action dispatch are still stubs, not an accessibility service
+implementation. Public portable checks exercise Activity/base/wrapper,
+application/configuration/display UI type and standard/custom action
+ID, label and equality. Exact native/stock same-fixture retest required.

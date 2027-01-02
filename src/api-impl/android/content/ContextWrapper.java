@@ -82,6 +82,11 @@ public class ContextWrapper extends Context {
 	}
 
 	@Override
+	public boolean isUiContext() {
+		return baseContext != null && baseContext.isUiContext();
+	}
+
+	@Override
 	public boolean isRestricted() {
 		return this.baseContext.isRestricted();
 	}

@@ -477,6 +477,11 @@ public abstract class Context {
 
 	public abstract boolean isRestricted();
 
+	/** Whether this context is associated with a UI window (API 31). */
+	public boolean isUiContext() {
+		throw new RuntimeException("Not implemented. Must override in a subclass.");
+	}
+
 	public File getDatabasePath(String dbName) {
 		File databaseFile;
 		File databaseDir;

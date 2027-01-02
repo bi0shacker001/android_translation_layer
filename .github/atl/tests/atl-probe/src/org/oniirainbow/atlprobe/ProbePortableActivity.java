@@ -200,6 +200,38 @@ public class ProbePortableActivity extends Activity {
 				}
 			}
 		});
+		if (Build.VERSION.SDK_INT >= 31)
+			check("ui_context", new Check() {
+				@Override
+				public boolean run() {
+					Context app = getApplicationContext();
+					android.content.res.Configuration config = new android.content.res.Configuration(
+							getResources().getConfiguration());
+					return isUiContext() && getBaseContext().isUiContext() && !app.isUiContext()
+							&& new android.content.ContextWrapper(ProbePortableActivity.this).isUiContext()
+							&& !new android.content.ContextWrapper(app).isUiContext()
+							&& !new android.content.ContextWrapper(null).isUiContext()
+							&& createConfigurationContext(config).isUiContext()
+							&& !app.createConfigurationContext(config).isUiContext()
+							&& !createDisplayContext(getWindowManager().getDefaultDisplay()).isUiContext();
+				}
+			});
+		if (Build.VERSION.SDK_INT >= 30)
+			check("accessibility_action", new Check() {
+				@Override
+				public boolean run() {
+					android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction press =
+							android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_PRESS_AND_HOLD;
+					android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction custom =
+							new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(press.getId(), "Hold");
+					android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction scroll =
+							android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP;
+					return press.getId() == 0x0102004a && custom.getId() == press.getId()
+							&& "Hold".contentEquals(custom.getLabel()) && press.equals(custom)
+							&& press.hashCode() == custom.hashCode() && !press.equals(scroll)
+							&& scroll.getId() == 0x01020038;
+				}
+			});
 		check("periodic_flex", new Check() {
 			@Override
 			public boolean run() {
