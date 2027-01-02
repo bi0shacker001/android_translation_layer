@@ -73,3 +73,35 @@ defect resolved before this evidence is available.
 Apply the existing tracked specification and its acceptance criteria. Any
 remaining compatibility requirement needs an explicit capability test, not
 only a green build or a nonblank window.
+
+## Paired Android reference capture
+
+Dispatch the native Fedora workflow at an immutable develop revision with
+`differential=true`. The optional Android reference job uses a fresh hosted
+API 35 x86_64 AVD with no account, and the exact same checksum-pinned Aurora 4.8.4
+and Droid-ify 0.7.9 fixtures downloaded by the native jobs. The ATL capture uses
+the native package from that run, a separate temporary app data directory for
+each test, and `--sdk-int 35`; its normal compatibility smoke still runs with
+the default advertised SDK. The Android Google APIs system image and ATL are
+not identical implementations; record the image/API/ABI and actual capture
+dimensions instead of treating platform-specific window decorations or text
+metrics as defects automatically.
+
+Each pair records startup screens, fixture SHA-256, PID-filtered Android
+logcat failure/stack lines or ATL Java/native failure/stack lines, and one
+noncredential interaction (Aurora Next; Droid-ify Updates). OCR locates a unique
+confident target; ambiguous/missing targets are reported without clicking.
+After capture requires manual review for correct navigation, no overlapping
+rows, and unexpected dialogs; changed pixels are not proof of successful
+navigation. The artifacts are `android-reference-api35-x86_64` and
+`atl-compat-fedora45-x86_64/differential`. The reference scripts intentionally
+reject local or unspecified Android devices, verify input fixture hashes and
+use disposable CI data. The first paired run must be inspected before adding
+claims to the inventory or declaring an app supported.
+
+Keep public CI limited to redistributable or independently fetched open-source
+fixtures. Other app binaries that users are authorized to run can be tested
+privately in isolated runtimes with synthetic data, including proprietary
+applications; do not upload those binaries or private logs to public CI, use
+real user credentials, bypass app integrity checks, or inspect proprietary app
+internals. Compare observable platform behavior.

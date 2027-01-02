@@ -953,9 +953,18 @@ def main():
                 step()
             except Exception as e:
                 run.row('harness_error', 'fail', f'{type(e).__name__}: {e}')
+        if os.environ.get('ATL_DIFFERENTIAL') == 'true' and a.target == 'fedora45-x86_64':
+            capture = subprocess.run([sys.executable, str(Path(__file__).with_name('differential.py')),
+                                      '--mode', 'atl', '--fixtures', a.fixtures,
+                                      '--out', str(Path(a.out) / 'differential')], env=run.env, timeout=240)
+            run.row('differential.capture', 'pass' if capture.returncode == 0 else 'fail',
+                    'Same-API paired evidence collected; manual visual acceptance still required')
     finally:
         run.sway.terminate()
-    sys.exit(run.finish())
+    result = run.finish()
+    if any(row['id'] == 'differential.capture' and row['status'] != 'pass' for row in run.rows):
+        result = 1
+    sys.exit(result)
 
 
 if __name__ == '__main__':

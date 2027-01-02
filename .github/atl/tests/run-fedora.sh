@@ -13,6 +13,9 @@ dnf -y install --setopt=install_weak_deps=False \
   sway grim python3 python3-pillow dbus-daemon dbus-tools procps-ng binutils \
   mesa-dri-drivers mesa-libEGL mesa-libGL mesa-vulkan-drivers \
   google-noto-sans-fonts adwaita-icon-theme
+if [ "${ATL_DIFFERENTIAL:-}" = true ]; then
+  dnf -y install --setopt=install_weak_deps=False tesseract tesseract-langpack-eng
+fi
 rpm -q onii-atl
 # Fedora gives sway a file capability (CAP_SYS_NICE) that a container cannot
 # honour, so exec fails; a plain copy runs without it.

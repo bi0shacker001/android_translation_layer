@@ -11,6 +11,11 @@ on:
         required: false
         type: boolean
         default: false
+      differential:
+        description: Capture pinned store apps in an isolated Android AVD and ATL at API 35
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -165,6 +170,8 @@ jobs:
           name: atl-test-fixtures
           path: fixtures
       - name: Headless compatibility check
+        env:
+          ATL_DIFFERENTIAL: ${{ inputs.differential }}
         run: bash .github/atl/tests/run-fedora.sh "$PWD/rpm" "$PWD/fixtures" "$PWD/evidence"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
@@ -172,6 +179,37 @@ jobs:
           name: atl-compat-fedora45-x86_64
           path: evidence/
           retention-days: 90
+
+  android-reference:
+    if: inputs.android_apps_only != true && inputs.differential == true
+    needs: [resolve, fixtures]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.resolve.outputs.revision }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: atl-test-fixtures
+          path: fixtures
+      - name: Prepare isolated AVD and screenshot tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tesseract-ocr python3-pil
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+      - name: Capture reference Android app behavior
+        run: |
+          python3 -m unittest discover -s .github/atl/tests/compat -p 'test_differential.py'
+          bash .github/atl/tests/run-android-reference.sh "$PWD/fixtures" "$PWD/android-evidence"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: android-reference-api35-x86_64
+          path: android-evidence/
+          if-no-files-found: error
 
   # Tracker #1007 G6: onii-atl for postmarketOS (Lilac), Alpine 3.23. Alpine runs
   # through docker on the host runner (the runner's actions cannot run inside musl on arm64).
