@@ -370,3 +370,18 @@ is the visible fixture: record default style availability, screenshots,
 recognizable label, and actual callback/clipboard interaction rather
 than changing the probe's colors. Native visual retest is required.
 Droid-ify Compose tab spacing/card borders remain separate issues.
+
+Full corrected Fedora compatibility evidence (331f363, artifact 18447555271,
+SHA-256 `9a19c2a4505a939060560abb730282ee27df9c1fb7331750e90eef2a1b1e6450`)
+recorded 131 passed, five skipped, one already-baselined Unity sample crash
+and one failed differential capture due to the next modern store startup
+barriers; `worse=[]`. All five key new/legacy native gates passed:
+typed Parcelable, job namespaces, package flags, public RenderNode and
+legacy RenderNode bounds. The exact signed Obsidian 1.16.2 startup
+also advanced from the prior missing typed Bundle API to
+`android.app.Activity#getOnBackInvokedDispatcher`, the same platform
+barrier as Aurora. It still exited before a visible window.
+This common missing API is addressed by the next committed Back dispatcher
+candidate, which remains to be native-tested. Its sanitized metrics
+contain only the platform symbol and failure category counts; no app
+binary, screenshots or raw logs were published.
